@@ -102,6 +102,7 @@ void App::paint() {
         drawNav();
         drawToolbars();
         drawStatus();
+        drawUvButton();
     } else if (mode != Mode::Empty) {
         drawNav();
     }
@@ -458,7 +459,7 @@ void App::drawModelStage() {
     drawMeasure();
     drawSectionBar();
     drawNoteCard();
-    if (!loading && !section) drawPrintButton();
+    if (!loading && !section) drawPrintButton("print3d", rcViewport.right - 14 - 92 - 14, rcViewport.bottom - 12); // left of the axis gizmo
     if (!hintGone && !loading) {
         std::wstring h = T("v3d.hint");
         float w = G.textWidth(h, 11.5f, 500) + 42;
@@ -470,12 +471,27 @@ void App::drawModelStage() {
     }
 }
 
-void App::drawPrintButton() {
-    std::wstring label = T("print3d");
+// picture view: the same button for UV printing, in the bottom right corner while just looking at a picture
+void App::drawUvButton() {
+    rcUv = {};
+    if (mode != Mode::Image || !doc.loaded() || compare || annot || editMode || panel != EditPanel::None || picking || slideshow || fullscreen) return;
+    float bottom = rcViewport.bottom - 12;
+    float fa = 1;
+    if (immersive()) { // comes and goes with the floating filmstrip (or the toolbar when there is no strip)
+        const bool strip = rh(rcStrip) > 0;
+        if (strip) bottom = rcStrip.top - 12;
+        fa = (strip ? stripRv : barRv).alpha(GetTickCount());
+    }
+    if (fa <= 0) return;
+    Fade fade(fa);
+    rcUv = drawPrintButton("printuv", rcViewport.right - 14, bottom);
+}
+
+D2D1_RECT_F App::drawPrintButton(const char* key, float right, float bottom) {
+    std::wstring label = T(key);
     float w = G.textWidth(label, 12, 600) + 47;
-    const float right = rcViewport.right - 14 - 92 - 14; // left of the axis gizmo
-    D2D1_RECT_F r = RW(right - w, rcViewport.bottom - 44, w, 32);
-    uint64_t id = hid("print3d");
+    D2D1_RECT_F r = RW(right - w, bottom - 32, w, 32);
+    uint64_t id = hid(key);
     auto& g = U.add(id, r);
     g.tip = "print3d.tip";
     g.click = [this] { open3dPrint(); };
@@ -485,6 +501,7 @@ void App::drawPrintButton() {
     D2D1_COLOR_F c = hot ? P.text : P.text2;
     G.icon("printer", r.left + 19, cyOf(r), 16, c);
     G.text(label, R(r.left + 37, r.top, r.right - 8, r.bottom), 12, c, 600);
+    return r;
 }
 
 void App::drawGizmo() {
@@ -885,9 +902,7 @@ void App::drawInfoPanel() {
     G.line(r.left, r.bottom - 64, r.right, r.bottom - 64, P.line);
     float bw = (rw(r) - 36 - 6) / 2;
     U.textButton(hid("info.show"), RW(x, r.bottom - 50, bw, 34), T("info.showFolder"), [this] {
-        if (cur.path.empty()) return;
-        PIDLIST_ABSOLUTE pidl = ILCreateFromPathW((container.empty() ? cur.path : container).c_str());
-        if (pidl) { SHOpenFolderAndSelectItems(pidl, 0, nullptr, 0); ILFree(pidl); }
+        showInFolder();
     }, false, "folder");
     U.textButton(hid("info.copy"), RW(x + bw + 6, r.bottom - 50, bw, 34), T("info.copyPath"), [this] {
         if (cur.path.empty() || !OpenClipboard(hwnd)) return;
@@ -1177,6 +1192,7 @@ void App::drawModal() {
     float x = c.left + 22, w = W - 44, y = c.top + 56;
 
     if (modal.kind == 5) { drawTour(c); return; }
+    if (modal.kind == 6) { drawRename(c); return; }
     if (modal.kind == 1) {
         auto group = [&](const char* k) { G.text(T(k), RW(x, y, w, 18), 10.5f, P.text3, 700); y += 24; };
         auto rowSeg = [&](const char* k, std::vector<std::wstring> items, std::vector<const char*> icons, int sel, std::function<void(int)> on, int n) {

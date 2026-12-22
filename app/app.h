@@ -17,7 +17,7 @@
 
 namespace dv {
 
-enum : UINT { WM_APP_IMAGE = WM_APP + 1, WM_APP_MODEL, WM_APP_THUMB, WM_APP_PRELOAD, WM_APP_IMAGE_R, WM_APP_MODEL_R, WM_APP_BG, WM_APP_BG_PROGRESS, WM_APP_BG_STAGE, WM_APP_UPD, WM_APP_HEAL };
+enum : UINT { WM_APP_IMAGE = WM_APP + 1, WM_APP_MODEL, WM_APP_THUMB, WM_APP_PRELOAD, WM_APP_IMAGE_R, WM_APP_MODEL_R, WM_APP_BG, WM_APP_BG_PROGRESS, WM_APP_BG_STAGE, WM_APP_UPD, WM_APP_HEAL, WM_APP_RENAME };
 
 struct FileEntry {
     std::wstring path, name, ext;
@@ -34,7 +34,7 @@ struct Toast { std::wstring text; bool error; DWORD t0; };
 
 struct ModalButton { std::wstring label; Action action; bool primary = false; bool danger = false; };
 struct Modal {
-    int kind = 0;                 // 0 none, 1 settings, 2 about, 3 resize, 4 confirm, 5 feature guide
+    int kind = 0;                 // 0 none, 1 settings, 2 about, 3 resize, 4 confirm, 5 feature guide, 6 rename
     std::wstring title, message;
     std::vector<ModalButton> buttons;
 };
@@ -350,7 +350,9 @@ public:
     void drawImageStage();
     void drawModelStage();
     void drawGizmo();
-    void drawPrintButton();
+    D2D1_RECT_F drawPrintButton(const char* key, float right, float bottom);
+    void drawUvButton();
+    D2D1_RECT_F rcUv{}; // where the UV printing button is (empty while hidden)
     void drawToolbars();
     void drawRail();
     void drawCropOverlay();
@@ -420,7 +422,27 @@ public:
     uint64_t cacheBytes = 0;
     void openSettings() { modal = Modal{}; modal.kind = 1; cacheBytes = thumbCacheBytes(); }
     void openAbout() { modal = Modal{}; modal.kind = 2; }
-    void closeModal() { modal = Modal{}; }
+    void closeModal() { closeRename(); modal = Modal{}; }
+    // fileops.cpp: the file on screen
+    HWND renameHwnd = nullptr; // name field (a real edit control, for the Korean IME)
+    HFONT renameFont = nullptr;
+    HBRUSH renameBrush = nullptr;
+    D2D1_RECT_F renameRect{};
+    std::wstring renamePath;
+    bool menuPress = false; // the right button went down where a click opens the file menu
+    bool canManageFile(bool tell);
+    void askDelete();
+    void deleteFile(const std::wstring& path);
+    void showNothing();
+    void askRename();
+    void applyRename();
+    void closeRename();
+    void drawRename(const D2D1_RECT_F& c);
+    COLORREF renameBack() const;
+    void fileMenu(float x, float y);
+    void showInFolder();
+    void copyFile();
+    ComPtr<IDataObject> fileObject(const std::wstring& path);
     void updateTitle();
     std::wstring statusText();
     void requestThumbs();

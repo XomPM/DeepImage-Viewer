@@ -352,7 +352,16 @@ LRESULT App::proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_APP_HEAL: onHealResult((HealResult*)l); return 0;
     case WM_APP_BG_STAGE: onBgStage((uint64_t)w, (BgStage*)l); return 0;
     case WM_APP_UPD: onUpdateMsg(w, l); return 0;
+    case WM_APP_RENAME:
+        if (w) applyRename();
+        else { closeModal(); requestPaint(); }
+        return 0;
     case WM_CTLCOLOREDIT:
+        if (renameHwnd && (HWND)l == renameHwnd) {
+            SetTextColor((HDC)w, RGB((int)(P.text.r * 255), (int)(P.text.g * 255), (int)(P.text.b * 255)));
+            SetBkColor((HDC)w, renameBack());
+            return (LRESULT)renameBrush;
+        }
         if ((HWND)l == noteEditHwnd && noteEditBrush) {
             HDC dcx = (HDC)w;
             SetTextColor(dcx, RGB((int)(P.text.r * 255), (int)(P.text.g * 255), (int)(P.text.b * 255)));
@@ -439,6 +448,7 @@ void App::pokeChrome(float x, float y) {
     if (immersive()) {
         if (y < rcViewport.top + 84) barRv.poke(now);
         if (rh(rcStrip) > 0 && y > rcStrip.top - 24) stripRv.poke(now);
+        if (inside(rcUv, x, y)) (rh(rcStrip) > 0 ? stripRv : barRv).poke(now); // keep it while the pointer is on it
     }
     armChromeTimer();
     const bool after = navRv.alpha(now) > 0 || barRv.alpha(now) > 0 || stripRv.alpha(now) > 0 || pillRv.alpha(now) > 0;
@@ -500,6 +510,7 @@ void App::onMouseDown(float x, float y, int button, WPARAM keys) {
     downX = lastX = x;
     downY = lastY = y;
     stripPress = -1;
+    menuPress = false;
     if (button == 0 && !modal.kind)
         for (auto& [k, r] : stripHits) if (inside(rcStrip, x, y) && inside(r, x, y)) stripPress = k;
     if (button == 0 && U.mouseDown(x, y)) { requestPaint(); return; }
@@ -516,6 +527,7 @@ void App::onMouseDown(float x, float y, int button, WPARAM keys) {
         return;
     }
     if (!inside(rcViewport, x, y)) return;
+    menuPress = button == 1 && !U.overWidget(x, y) && !picking && !annot && !editMode && panel == EditPanel::None && !compare && !noting && !measuring && !loading;
     if (picking && mode == Mode::Image) {
         if (button == 1) { togglePicker(0); return; }
         uint32_t c;
@@ -706,6 +718,11 @@ void App::onMouseUp(float x, float y, int button) {
     drag = DragKind::None;
     cropHandle = -1;
     requestPaint();
+    if (button == 1 && menuPress && std::hypot(x - downX, y - downY) < 4) { // a click, not a drag
+        menuPress = false;
+        ReleaseCapture();
+        fileMenu(x, y);
+    }
 }
 
 void App::onDoubleClick(float x, float y) {
@@ -780,6 +797,8 @@ bool App::onKey(UINT vk, bool down) {
         if (modal.kind == 3) {
             if (vk == VK_TAB) { focusField ^= 1; requestPaint(); }
             else if (vk == VK_RETURN) applyResize();
+        } else if (modal.kind == 6) {
+            if (vk == VK_RETURN) applyRename();
         } else if (modal.kind == 5) {
             if (vk == VK_RIGHT || vk == VK_RETURN || vk == VK_SPACE || vk == VK_NEXT) tourGo(1);
             else if (vk == VK_LEFT || vk == VK_PRIOR) tourGo(-1);
@@ -878,6 +897,8 @@ bool App::onKey(UINT vk, bool down) {
     case VK_NEXT: guardUnsaved([this] { goFolder(1); }); return done();
     case VK_PRIOR: guardUnsaved([this] { goFolder(-1); }); return done();
     case VK_F1: openTour(true); return done();
+    case VK_F2: askRename(); return done();
+    case VK_DELETE: askDelete(); return done();
     case VK_F5: toggleSlideshow(); return done();
     case 'I': if (img) togglePicker(); return done();
     case 'P': togglePin(); return done();

@@ -1,7 +1,6 @@
 // DeepImage Viewer — what the viewer can do: shown once after installing and after each update (F1 any time)
 // Copyright (c) DMIND <dmind114@gmail.com>. MIT License.
 #include "app.h"
-#include "archive.h"
 #include "i18n.h"
 #include "settings.h"
 #include <shlobj.h>
@@ -21,7 +20,8 @@ const std::vector<TourPage>& pages() {
             {"sparkles", {L"마크 지우기", L"Remove marks"}, {L"사진 구석의 별 모양 AI 마크를 찾아 지웁니다. 다른 곳은 브러시로 칠해서 지웁니다.", L"Finds the star-shaped AI mark in a corner and removes it. Paint over anything else."}, L"J"},
             {"image-off", {L"숨은 정보 없이 저장", L"Save without hidden information"}, {L"저장 창의 ‘숨은 정보’에서 EXIF·XMP·AI 프롬프트·C2PA를 뺍니다.", L"“Hidden information” in the save dialog leaves out EXIF, XMP, AI prompts and C2PA."}, L"Ctrl+S"},
             {"external-link", {L"썸네일을 끌어다 놓기", L"Drag thumbnails out"}, {L"아래 썸네일을 웹 페이지, 메일, 폴더로 끌어다 놓으면 파일이 들어갑니다.", L"Drag a thumbnail from the bottom strip into a web page, a mail or a folder."}, nullptr},
-            {"info", {L"기능 소개", L"Feature guide"}, {L"이 화면은 언제든 F1로 다시 볼 수 있습니다.", L"Press F1 to see this guide again."}, L"F1"}}},
+            {"printer", {L"UV프린팅 버튼", L"UV Printing button"}, {L"그림 오른쪽 아래 버튼으로 3DMIND 제작 요청서를 엽니다.", L"Opens the 3DMIND request form from the corner of a picture."}, nullptr},
+            {"trash", {L"삭제 · 이름 바꾸기", L"Delete and rename"}, {L"보던 파일을 휴지통으로 보내거나 F2로 이름을 바꿉니다. 오른쪽 클릭 메뉴도 있습니다.", L"Send the file to the recycle bin, or press F2 to rename it. Right-click for a menu."}, L"Delete"}}},
         {{L"보기", L"Viewing"}, {L"이미지와 3D 파일을 한 화면에서 봅니다", L"Pictures and 3D files in one place"}, {
             {"folder-open", {L"끌어다 놓아 열기", L"Drop to open"}, {L"이미지·3D 파일·압축 파일(ZIP, TAR)을 창에 놓으면 열립니다.", L"Drop a picture, a 3D file or an archive (ZIP, TAR) onto the window."}, nullptr},
             {"maximize", {L"이전 · 다음, 화면 맞춤", L"Browse and fit"}, {L"화살표로 넘기고, 휠로 확대합니다. 0은 전체 보기, 1은 실제 크기입니다.", L"Arrows to browse, wheel to zoom. 0 fits the window, 1 is actual size."}, L"← →"},
@@ -114,13 +114,8 @@ void App::dragOut(int k) {
     const FileEntry f = files[k];
     U.cancelPress();
     ReleaseCapture();
-    if (!arc::materialize(f.path)) { toast(T("load.failed"), true); return; }
-    ComPtr<IShellItem> item;
-    ComPtr<IDataObject> data;
-    if (FAILED(SHCreateItemFromParsingName(f.path.c_str(), nullptr, IID_PPV_ARGS(&item))) || FAILED(item->BindToHandler(nullptr, BHID_DataObject, IID_PPV_ARGS(&data)))) {
-        toast(T("load.failed"), true);
-        return;
-    }
+    ComPtr<IDataObject> data = fileObject(f.path);
+    if (!data) { toast(T("load.failed"), true); return; }
     if ((k == index && editDirty) || markup.dirty(f.path)) toast(T("drag.unsaved"));
     draggingOut = true;
     DWORD eff = 0;
