@@ -17,19 +17,19 @@ struct TourPage { Str title, sub; std::vector<TourItem> items; };
 const std::vector<TourPage>& pages() {
     static const std::vector<TourPage> p = {
         {{L"새로운 기능", L"What's new"}, {L"이번 버전에 추가된 기능입니다", L"Added in this version"}, {
-            {"sparkles", {L"마크 지우기", L"Remove marks"}, {L"사진 구석의 별 모양 AI 마크를 찾아 지웁니다. 다른 곳은 브러시로 칠해서 지웁니다.", L"Finds the star-shaped AI mark in a corner and removes it. Paint over anything else."}, L"J"},
-            {"image-off", {L"숨은 정보 없이 저장", L"Save without hidden information"}, {L"저장 창의 ‘숨은 정보’에서 EXIF·XMP·AI 프롬프트·C2PA를 뺍니다.", L"“Hidden information” in the save dialog leaves out EXIF, XMP, AI prompts and C2PA."}, L"Ctrl+S"},
-            {"external-link", {L"썸네일을 끌어다 놓기", L"Drag thumbnails out"}, {L"아래 썸네일을 웹 페이지, 메일, 폴더로 끌어다 놓으면 파일이 들어갑니다.", L"Drag a thumbnail from the bottom strip into a web page, a mail or a folder."}, nullptr},
-            {"printer", {L"UV프린팅 버튼", L"UV Printing button"}, {L"그림 오른쪽 아래 버튼으로 3DMIND 제작 요청서를 엽니다.", L"Opens the 3DMIND request form from the corner of a picture."}, nullptr},
-            {"trash", {L"삭제 · 이름 바꾸기", L"Delete and rename"}, {L"보던 파일을 휴지통으로 보내거나 F2로 이름을 바꿉니다. 오른쪽 클릭 메뉴도 있습니다.", L"Send the file to the recycle bin, or press F2 to rename it. Right-click for a menu."}, L"Delete"}}},
+            {"pen-line", {L"편집 하나로", L"One editor"}, {L"표시와 편집을 합쳤습니다. 모든 도구가 왼쪽 세로 막대에 있고, 모서리 표시가 있는 버튼은 다시 누르면 목록이 나옵니다.", L"Markup and editing are one. All tools sit in the left column; press a button with a corner mark again for its list."}, L"E"},
+            {"square-dashed", {L"선택 영역", L"Selections"}, {L"사각형·원, 올가미·브러시, 빠른 선택·마술봉·개체 선택으로 고른 곳만 채우고, 지우고, 옮기고, 보정합니다.", L"Pick an area by shape, lasso, brush, colour or object, then fill, erase, move or adjust just that."}, L"S Q W"},
+            {"sparkles", {L"AI로 수정", L"Edit with AI"}, {L"고른 곳을 글로 설명해 바꿉니다. 본인의 구글 AI API 키가 필요하고 요금은 구글이 청구합니다.", L"Describe a change to the selected area. Needs your own Google AI API key; Google charges for it."}, L"G"},
+            {"bandage", {L"마크 · 숨은 정보 지우기", L"Remove marks and hidden data"}, {L"별 모양 AI 마크를 찾아 지우고, 저장 창에서 EXIF·AI 프롬프트 같은 정보를 뺍니다.", L"Finds and removes the star-shaped AI mark; the save dialog can leave out EXIF, AI prompts and more."}, L"J"},
+            {"folder-open", {L"파일 다루기", L"Handling files"}, {L"썸네일을 웹 페이지·메일·폴더로 끌어다 놓고, Delete로 휴지통에 보내고, F2로 이름을 바꿉니다.", L"Drag thumbnails into web pages, mails or folders; Delete sends to the recycle bin, F2 renames."}, L"F2"}}},
         {{L"보기", L"Viewing"}, {L"이미지와 3D 파일을 한 화면에서 봅니다", L"Pictures and 3D files in one place"}, {
             {"folder-open", {L"끌어다 놓아 열기", L"Drop to open"}, {L"이미지·3D 파일·압축 파일(ZIP, TAR)을 창에 놓으면 열립니다.", L"Drop a picture, a 3D file or an archive (ZIP, TAR) onto the window."}, nullptr},
             {"maximize", {L"이전 · 다음, 화면 맞춤", L"Browse and fit"}, {L"화살표로 넘기고, 휠로 확대합니다. 0은 전체 보기, 1은 실제 크기입니다.", L"Arrows to browse, wheel to zoom. 0 fits the window, 1 is actual size."}, L"← →"},
             {"columns-2", {L"두 파일 비교", L"Compare two files"}, {L"나란히 놓고 함께 확대·이동합니다. 3D 파일도 됩니다.", L"Side by side with zoom and position in step, 3D files too."}, L"V"},
             {"play", {L"슬라이드쇼", L"Slideshow"}, {L"폴더의 이미지를 차례로 보여 줍니다.", L"Plays the pictures in the folder."}, L"F5"},
             {"pipette", {L"색상 추출", L"Pick a colour"}, {L"화면의 색을 찍어 코드로 복사합니다.", L"Click a colour to copy its code."}, L"I"}}},
-        {{L"표시와 편집", L"Markup and editing"}, {L"원본은 저장하기 전까지 바뀌지 않습니다", L"The original stays as it is until you save"}, {
-            {"pen-line", {L"표시하기", L"Mark up"}, {L"펜, 형광펜, 화살표, 도형, 모자이크, 가리기를 넣습니다.", L"Pen, highlighter, arrows, shapes, mosaic and masks."}, L"E"},
+        {{L"편집", L"Editing"}, {L"원본은 저장하기 전까지 바뀌지 않습니다", L"The original stays as it is until you save"}, {
+            {"pen-line", {L"그리고 가리기", L"Draw and hide"}, {L"펜, 형광펜, 화살표, 도형, 모자이크, 마스크를 넣습니다.", L"Pen, highlighter, arrows, shapes, mosaic and masks."}, L"E"},
             {"message-square-plus", {L"노트", L"Notes"}, {L"한 점을 가리키는 설명 상자에 글과 사진을 답니다.", L"Callouts with text and pictures that point at a spot."}, L"N"},
             {"wand-sparkles", {L"AI 배경 제거", L"AI background removal"}, {L"PC 안에서 처리합니다. 처음 한 번만 모델을 내려받습니다.", L"Runs on this PC; the model is downloaded once."}, L"B"},
             {"crop", {L"자르기 · 크기 · 색 보정", L"Crop, resize, adjust"}, {L"C 자르기, R 크기 조절, M 색 보정입니다.", L"C to crop, R to resize, M to adjust colours."}, L"C R M"},

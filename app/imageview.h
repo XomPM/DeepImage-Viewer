@@ -49,7 +49,10 @@ private:
     float from_[3]{}, to_[3]{};
 };
 
-enum class Tool { Hand, Pen, Hl, Line, Arrow, Rect, Ellipse, Eraser, Mosaic, Mask, Note, Image }; // Note: placed by the app (notes), Image: pasted picture
+enum class Tool { Hand, Pen, Hl, Line, Arrow, Rect, Ellipse, Eraser, Mosaic, Mask, Note, Image,
+                  SelRect, SelEllipse, Lasso, SelBrush, ObjectSel, QuickSel, Wand };
+// Note: placed by the app (notes), Image: pasted picture, SelRect and later: pixel selections, handled by the app (editor.cpp)
+inline bool isSelTool(Tool t) { return t >= Tool::SelRect; }
 
 struct Shape {
     Tool type;
@@ -72,7 +75,8 @@ struct ToolStyle { D2D1_COLOR_F color; float width; bool fill; };
 
 class Markup {
 public:
-    Tool tool = Tool::Pen;
+    Tool tool = Tool::Hand;
+    uint32_t rev = 0; // changes with every new step (not with undo / redo)
     std::map<Tool, ToolStyle> style;
     Markup();
 

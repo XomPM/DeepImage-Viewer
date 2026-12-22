@@ -4,6 +4,7 @@
 #include "common.h"
 #include "image.h"
 #include "imageview.h"
+#include "select.h"
 
 namespace dv {
 
@@ -28,7 +29,10 @@ private:
 
 struct EditSnapshot {
     ComPtr<IWICBitmap> image;
-    std::vector<std::shared_ptr<Shape>> shapes;
+    Markup::Doc marks;            // shapes with their own undo steps
+    Selection sel;
+    bool cutout = false;          // had a transparent background made by the editor
+    GUID container{};
 };
 
 // Pixel operations (CPU, exact)

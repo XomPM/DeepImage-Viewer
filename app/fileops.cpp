@@ -29,7 +29,7 @@ LRESULT CALLBACK renameProc(HWND h, UINT m, WPARAM w, LPARAM l) {
 
 // the file on screen can be renamed or deleted: a real file, shown on its own, with nothing half done on it
 bool App::canManageFile(bool tell) {
-    if (cur.path.empty() || loading || compare || annot || editMode || panel != EditPanel::None || noting || measuring || modal.kind) return false;
+    if (cur.path.empty() || loading || compare || editMode || panel != EditPanel::None || noting || measuring || modal.kind) return false;
     if (!container.empty()) {
         if (tell) toast(T("file.inarchive"), true);
         return false;
@@ -80,6 +80,9 @@ void App::showNothing() {
     errorKey.clear();
     editDirty = false;
     editUndo.clear();
+    editRedo.clear();
+    editMode = false;
+    resetSelection();
     doc.clear();
     mv.clear();
     updateTitle();

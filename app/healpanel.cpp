@@ -15,7 +15,7 @@ struct App::HealResult {
 };
 
 void App::beginHeal() {
-    if (mode != Mode::Image || !doc.loaded() || doc.img.frames.empty() || bgBusy || ownsPixels()) return;
+    if (mode != Mode::Image || !doc.loaded() || doc.img.frames.empty() || pixelsBusy()) return;
     if (!editMode) toggleEdit(1);
     if (!editMode) return;
     if (panel == EditPanel::Adjust) { adj = Adjust{}; fxActive = false; }
@@ -129,7 +129,7 @@ void App::applyHeal() {
     closeHeal(false);
     pushEdit();
     doc.replace(out);
-    afterPixelEdit();
+    afterPixelEdit(true);
     editDirty = true;
     toast(T("heal.applied"));
 }

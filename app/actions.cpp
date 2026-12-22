@@ -258,12 +258,13 @@ void App::show(int i, bool force) {
     cur = files[i];
     const uint64_t s = ++seq;
     errorKey.clear();
-    annot = annot && cur.kind == Kind::Image;
-    editMode = false;
+    editMode = editMode && cur.kind == Kind::Image; // the tools stay while browsing
+    resetSelection();
     panel = EditPanel::None;
     adj = Adjust{};
     fxActive = false;
     editUndo.clear();
+    editRedo.clear();
     editDirty = false;
     exif = ExifInfo{};
     hist = Histogram{};
@@ -346,6 +347,7 @@ void App::onImageDecoded() {
     view.mode = S.fitMode;
     view.setViewport(compare ? rcPaneL : rcViewport);
     view.setImage((float)doc.W(), (float)doc.H());
+    if (editMode) doc.frame = 0; // the frame that is edited
     markup.key = cur.path;
     markup.deselect();
     markup.setSource(doc.img.frames.empty() ? nullptr : doc.img.frames[0]);
@@ -358,7 +360,7 @@ void App::onImageDecoded() {
     }
     loadNotes();
     startPreload();
-    if (startMarkup) { startMarkup = false; toggleAnnot(1); }
+    if (startMarkup) { startMarkup = false; toggleEdit(1); setTool(Tool::Pen); }
     ensureTimer();
     requestPaint();
 }
@@ -428,47 +430,6 @@ void App::requestThumbs() {
 }
 
 // ======================================================================== modes
-void App::toggleAnnot(int on) {
-    bool v = on < 0 ? !annot : on != 0;
-    if (v && (mode != Mode::Image || !doc.loaded())) return;
-    if (v && compare) toggleCompare(0);
-    if (v) { if (slideshow) toggleSlideshow(0); picking = false; }
-    if (!v) { markup.deselect(); if (noting) { noting = false; closeNoteEditor(); } }
-    if (v && editMode) toggleEdit(0);
-    annot = v;
-    if (v && (markup.tool == Tool::Hand || markup.tool == Tool::Note)) markup.tool = Tool::Pen;
-    requestPaint();
-}
-
-void App::toggleEdit(int on) {
-    bool v = on < 0 ? !editMode : on != 0;
-    if (v && (mode != Mode::Image || !doc.loaded())) return;
-    if (v && compare) toggleCompare(0);
-    if (v) { if (slideshow) toggleSlideshow(0); picking = false; }
-    if (v && annot) annot = false;
-    if (!v) {
-        if (panel == EditPanel::Adjust) { adj = Adjust{}; fxActive = false; }
-        if (panel == EditPanel::Bg) applyBg(); // "Done" keeps the refined cut-out
-        if (panel == EditPanel::Heal) {
-            if (healBusy) { healThen = 2; return; }         // leaves when the worker is done
-            if (heal.hasMask()) { healRun(2); return; }
-            applyHeal();
-        }
-        panel = EditPanel::None;
-    }
-    editMode = v;
-    requestPaint();
-}
-
-void App::setTool(Tool t) {
-    if (t != Tool::Hand) markup.deselect();
-    // notes are one of the markup tools in the image viewer
-    if (t == Tool::Note && !noting) { noting = true; hover3d.ok = false; toast(T("note.hint.img")); }
-    else if (t != Tool::Note && noting && mode == Mode::Image) { noting = false; closeNoteEditor(); }
-    markup.tool = t;
-    requestPaint();
-}
-
 void App::toggleInfo() {
     S.infoPanel = !S.infoPanel;
     S.save();
@@ -555,7 +516,6 @@ void App::toggleCompare(int on) {
         int l = index;
         if (r < 0) { r = index; l = nextImage(index, -1); }
         if (l < 0) { compareModels = false; toast(T(models ? "compare.need2m" : "compare.need2")); return; }
-        if (annot) toggleAnnot(0);
         if (editMode) toggleEdit(0);
         if (picking) togglePicker(0);
         compare = true;
@@ -661,7 +621,6 @@ void App::toggleSlideshow(int on) {
     if (v == slideshow) return;
     if (v) {
         if (files.size() < 2 || mode == Mode::Empty) { toast(T("slide.need2")); return; }
-        if (annot) toggleAnnot(0);
         if (editMode) toggleEdit(0);
         if (picking) togglePicker(0);
         slidePaused = false;
@@ -702,7 +661,6 @@ void App::togglePicker(int on) {
     if (v == picking) return;
     if (v) {
         if (mode != Mode::Image || !doc.loaded()) return;
-        if (annot) toggleAnnot(0);
         if (editMode) toggleEdit(0);
         toast(T("pick.hint"));
     }
@@ -1050,27 +1008,9 @@ void App::saveScreenshot() {
 }
 
 // ======================================================================== pixel edits
-void App::pushEdit() {
-    EditSnapshot s;
-    s.image = doc.img.frames.empty() ? nullptr : doc.img.frames[0];
-    if (auto d = markup.doc()) s.shapes = d->shapes;
-    editUndo.push_back(s);
-    if (editUndo.size() > 10) editUndo.erase(editUndo.begin());
-}
-
-void App::undoEdit() {
-    if (editUndo.empty()) return;
-    auto s = editUndo.back();
-    editUndo.pop_back();
-    if (!s.image) return;
-    doc.replace(s.image);
-    if (auto d = markup.doc()) d->shapes = s.shapes;
-    afterPixelEdit();
-    editDirty = !editUndo.empty();
-}
-
-void App::afterPixelEdit() {
-    view.setImage((float)doc.W(), (float)doc.H());
+// keepView: the picture has the same size and orientation as before
+void App::afterPixelEdit(bool keepView) {
+    if (!keepView) view.setImage((float)doc.W(), (float)doc.H());
     markup.setSource(doc.img.frames[0]);
     hist = computeHistogram(doc.img.frames[0].Get());
     cache.erase(cur.path);
@@ -1089,13 +1029,14 @@ void App::bakeOrientationIntoImage() {
     auto M = D2D1::Matrix3x2F::Translation(-view.imgW / 2, -view.imgH / 2) * D2D1::Matrix3x2F::Scale(view.fx, view.fy) *
              D2D1::Matrix3x2F::Rotation((float)view.rot) * D2D1::Matrix3x2F::Translation(w / 2, h / 2);
     if (auto d = markup.doc()) transformShapes(d->shapes, [&](D2D1_POINT_2F p) { return M.TransformPoint(p); }, 1);
+    if (sel.any()) sel.orient(view.rot, view.fx < 0, view.fy < 0);
     doc.replace(out);
     afterPixelEdit();
     editDirty = true;
 }
 
 void App::beginCrop() {
-    if (!doc.loaded()) return;
+    if (!doc.loaded() || pixelsBusy()) return;
     if (panel == EditPanel::Adjust) { adj = Adjust{}; fxActive = false; }
     bakeOrientationIntoImage();
     crop = R(0, 0, (float)doc.W(), (float)doc.H());
@@ -1116,13 +1057,14 @@ void App::applyCrop() {
     if (!out) return;
     pushEdit();
     if (auto d = markup.doc()) transformShapes(d->shapes, [&](D2D1_POINT_2F p) { return D2D1::Point2F(p.x - x, p.y - y); }, 1);
+    if (sel.any()) sel.crop((int)x, (int)y, (int)w, (int)h);
     doc.replace(out);
     afterPixelEdit();
     editDirty = true;
 }
 
 void App::beginAdjust() {
-    if (!doc.loaded()) return;
+    if (!doc.loaded() || pixelsBusy()) return;
     panel = EditPanel::Adjust;
     adj = Adjust{};
     fxActive = false;
@@ -1137,19 +1079,21 @@ void App::applyAdjust() {
     adj = Adjust{};
     fxActive = false;
     if (!out) { toast(T("save.failed"), true); return; }
-    pushEdit();
-    int rot = view.rot;
-    float fxs = view.fx, fys = view.fy;
-    doc.replace(out);
-    hist = computeHistogram(out.Get());
-    view.rot = rot; view.fx = fxs; view.fy = fys;
-    cache.erase(cur.path);
-    editDirty = true;
-    requestPaint();
+    if (sel.any()) { // only inside the selection
+        std::vector<uint8_t> a, b;
+        UINT w = 0, h = 0;
+        if (!readPixels(doc.img.frames[0].Get(), a, w, h) || !readPixels(out.Get(), b, w, h) || a.size() != b.size()) { toast(T("save.failed"), true); return; }
+        const Mask m = softMask();
+        for (size_t i = 0; i < m.size(); ++i)
+            for (int k = 0; k < 4; ++k) a[i * 4 + k] = (uint8_t)((a[i * 4 + k] * (255 - m[i]) + b[i * 4 + k] * m[i] + 127) / 255);
+        out = makeBitmap(a, w, h);
+    }
+    commitPixels(out);
 }
 
 void App::openResize() {
-    if (!doc.loaded()) return;
+    if (!doc.loaded() || pixelsBusy()) return;
+    if (panel != EditPanel::None) { panel = EditPanel::None; adj = Adjust{}; fxActive = false; }
     bakeOrientationIntoImage();
     modal = Modal{};
     modal.kind = 3;
@@ -1169,6 +1113,7 @@ void App::applyResize() {
     if (!out) { toast(T("save.failed"), true); return; }
     pushEdit();
     if (auto d = markup.doc()) transformShapes(d->shapes, [&](D2D1_POINT_2F p) { return D2D1::Point2F(p.x * sx, p.y * sy); }, std::sqrt(sx * sy));
+    sel.clear();
     doc.replace(out);
     afterPixelEdit();
     editDirty = true;

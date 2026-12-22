@@ -229,7 +229,7 @@ LRESULT App::proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         break;
     case WM_TIMER:
         if (w == 1) {
-            if (doc.tick()) requestPaint();
+            if (!editMode && doc.tick()) requestPaint();
             if (compare && docR.tick()) requestPaint();
             if (needsAnimation()) requestPaint();
             else ensureTimer();
@@ -244,8 +244,8 @@ LRESULT App::proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         } else if (w == 6) {
             KillTimer(h, 6);
             saveNotes();
-        } else if (w == 7) {
-            KillTimer(h, 7);
+        } else if (w == 7 || w == 9) { // 9: the moving outline of a selection
+            KillTimer(h, w);
             requestPaint();
         } else if (w == 3) {
             KillTimer(h, 3);
@@ -270,14 +270,14 @@ LRESULT App::proc(HWND h, UINT m, WPARAM w, LPARAM l) {
                         int hh = cropHitTest(x, y);
                         c = LoadCursorW(nullptr, hh == 8 ? IDC_SIZEALL : (hh == 0 || hh == 4) ? IDC_SIZENWSE : (hh == 2 || hh == 6) ? IDC_SIZENESW
                                                            : (hh == 1 || hh == 5) ? IDC_SIZENS : (hh == 3 || hh == 7) ? IDC_SIZEWE : IDC_CROSS);
-                    } else if (annot && markup.tool == Tool::Hand && !spaceDown && drag == DragKind::None &&
+                    } else if (marking() && markup.tool == Tool::Hand && !spaceDown && drag == DragKind::None &&
                                markup.handleAt(view.toImage(x, y), 1.f / view.s) >= 0) {
                         int hh = markup.handleAt(view.toImage(x, y), 1.f / view.s);
                         c = LoadCursorW(nullptr, hh == 0 || hh == 2 ? IDC_SIZENWSE : IDC_SIZENESW);
-                    } else if (annot && markup.tool == Tool::Hand && !spaceDown &&
+                    } else if (marking() && markup.tool == Tool::Hand && !spaceDown &&
                                (drag == DragKind::MoveShape || (drag == DragKind::None && markup.shapeAt(view.toImage(x, y), 1.f / view.s))))
                         c = LoadCursorW(nullptr, IDC_SIZEALL);
-                    else if (annot && markup.tool != Tool::Hand && !spaceDown)
+                    else if (marking() && markup.tool != Tool::Hand && !spaceDown)
                         c = LoadCursorW(nullptr, markup.tool == Tool::Eraser ? IDC_ARROW : IDC_CROSS);
                     else c = LoadCursorW(nullptr, drag == DragKind::Pan ? IDC_SIZEALL : IDC_HAND);
                 } else c = LoadCursorW(nullptr, IDC_ARROW);
@@ -356,7 +356,25 @@ LRESULT App::proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (w) applyRename();
         else { closeModal(); requestPaint(); }
         return 0;
+    case WM_APP_EDIT: onEditJob((EditJob*)l); return 0;
+    case WM_APP_FIELD: // Enter (1) or Esc (0) in one of our text fields
+        if ((HWND)l == keyField.hwnd) {
+            if (w) saveAiKey();
+            else closeModal();
+        } else if ((HWND)l == aiField.hwnd) {
+            if (w) runAi(false);
+            else if (jobBusy == 2) cancelJob();
+            else closeAi();
+        }
+        requestPaint();
+        return 0;
     case WM_CTLCOLOREDIT:
+        for (TextField* f : {&aiField, &keyField})
+            if (f->hwnd && (HWND)l == f->hwnd) {
+                SetTextColor((HDC)w, RGB((int)(P.text.r * 255), (int)(P.text.g * 255), (int)(P.text.b * 255)));
+                SetBkColor((HDC)w, renameBack());
+                return (LRESULT)f->brush;
+            }
         if (renameHwnd && (HWND)l == renameHwnd) {
             SetTextColor((HDC)w, RGB((int)(P.text.r * 255), (int)(P.text.g * 255), (int)(P.text.b * 255)));
             SetBkColor((HDC)w, renameBack());
@@ -435,7 +453,7 @@ LRESULT App::proc(HWND h, UINT m, WPARAM w, LPARAM l) {
 }
 
 bool App::immersive() const {
-    return mode == Mode::Image && S.fitMode == 1 && !compare && !annot && !editMode && panel == EditPanel::None && !fullscreen && !S.pinChrome;
+    return mode == Mode::Image && S.fitMode == 1 && !compare && !editMode && !fullscreen && !S.pinChrome;
 }
 
 // show the auto-hiding chrome when the pointer comes near it
@@ -472,7 +490,7 @@ bool App::needsAnimation() {
     }
     if (view.animating() || (compare && viewR.animating())) return true;
     if (compare && (loadingR || docR.frameCount() > 1)) return true;
-    if (bgBusy || bgStageBusy || healBusy) return true; // spinner / recompute dot
+    if (bgBusy || bgStageBusy || healBusy || jobBusy) return true; // spinner / recompute dot
     if (mode == Mode::Model && (mv.animating() || (compare && compareModels && mvR.animating()))) return true;
     if (mode == Mode::Image && doc.frameCount() > 1 && !editMode) return true;
     if (loading) return true;
@@ -513,8 +531,11 @@ void App::onMouseDown(float x, float y, int button, WPARAM keys) {
     menuPress = false;
     if (button == 0 && !modal.kind)
         for (auto& [k, r] : stripHits) if (inside(rcStrip, x, y) && inside(r, x, y)) stripPress = k;
+    if (railMenu >= 0 && !modal.kind && !inside(rcRailMenu, x, y) && !inside(rcRail, x, y)) { railMenu = -1; requestPaint(); return; }
     if (button == 0 && U.mouseDown(x, y)) { requestPaint(); return; }
     if (modal.kind) return;
+    if (editMode && button == 1 && !pixelsBusy())
+        for (auto& [g, r] : railCells) if (inside(r, x, y)) { railMenu = railMenu == g ? -1 : g; requestPaint(); return; }
     // compare mode: right-click a thumbnail to put it in the right pane
     if (button == 1 && inside(rcStrip, x, y)) {
         for (auto& [k, r] : stripHits)
@@ -527,7 +548,8 @@ void App::onMouseDown(float x, float y, int button, WPARAM keys) {
         return;
     }
     if (!inside(rcViewport, x, y)) return;
-    menuPress = button == 1 && !U.overWidget(x, y) && !picking && !annot && !editMode && panel == EditPanel::None && !compare && !noting && !measuring && !loading;
+    if (aiField.hwnd && GetFocus() == aiField.hwnd && !U.overWidget(x, y)) SetFocus(hwnd); // shortcuts work again
+    menuPress = button == 1 && !U.overWidget(x, y) && !picking && !editMode && panel == EditPanel::None && !compare && !noting && !measuring && !loading;
     if (picking && mode == Mode::Image) {
         if (button == 1) { togglePicker(0); return; }
         uint32_t c;
@@ -570,8 +592,13 @@ void App::onMouseDown(float x, float y, int button, WPARAM keys) {
             if (cropHandle >= 0) drag = DragKind::Crop;
             return;
         }
-        if (button == 0 && annot && markup.tool == Tool::Note) { drag = DragKind::Pan; return; } // a click places a note
-        if (button == 0 && annot && markup.tool == Tool::Hand && !spaceDown) {
+        if (button == 0 && marking() && jobBusy) { drag = DragKind::Pan; return; }
+        if (button == 0 && marking() && isSelTool(markup.tool) && !spaceDown) {
+            if (!bgBusy && !U.overWidget(x, y)) selDown(x, y);
+            return;
+        }
+        if (button == 0 && marking() && markup.tool == Tool::Note) { drag = DragKind::Pan; return; } // a click places a note
+        if (button == 0 && marking() && markup.tool == Tool::Hand && !spaceDown) {
             const int hh = markup.handleAt(view.toImage(x, y), 1.f / view.s);
             if (hh >= 0) {
                 markup.beginResize(hh);
@@ -586,7 +613,7 @@ void App::onMouseDown(float x, float y, int button, WPARAM keys) {
             requestPaint();
             return;
         }
-        if (button == 0 && annot && markup.tool != Tool::Hand && !spaceDown) {
+        if (button == 0 && marking() && markup.tool != Tool::Hand && !spaceDown) {
             markup.begin(view.toImage(x, y), 1.f / view.s);
             drag = DragKind::Draw;
             requestPaint();
@@ -613,6 +640,7 @@ void App::onMouseMove(float x, float y, WPARAM keys) {
     if (drag == DragKind::None) pokeChrome(x, y);
     if (panel == EditPanel::Bg && (bgTool == 1 || bgTool == 2) && (inVp || drag == DragKind::BgBrush)) redraw = true; // brush cursor
     if (panel == EditPanel::Heal && healTool && (inVp || drag == DragKind::HealBrush)) redraw = true;
+    if (marking() && (markup.tool == Tool::SelBrush || markup.tool == Tool::QuickSel) && inVp) redraw = true;
     if (noting && mode == Mode::Image && inVp) redraw = true; // where the note would go
     if ((measuring || noting) && drag == DragKind::None && mode == Mode::Model && !U.overWidget(x, y)) pickMeasure(x, y, false);
     if (picking) {
@@ -649,6 +677,7 @@ void App::onMouseMove(float x, float y, WPARAM keys) {
         redraw = true;
         break;
     }
+    case DragKind::Select: selMove(x, y); break;
     case DragKind::BgArea: {
         auto p = view.toImage(x, y);
         bgAreaB = D2D1::Point2F(clampf(p.x, 0, (float)doc.W()), clampf(p.y, 0, (float)doc.H()));
@@ -699,6 +728,7 @@ void App::onMouseMove(float x, float y, WPARAM keys) {
 void App::onMouseUp(float x, float y, int button) {
     if (button == 0) stripPress = -1;
     if (button == 0 && U.mouseUp(x, y)) { requestPaint(); ensureTimer(); return; }
+    if (drag == DragKind::Select) selUp(x, y);
     if (drag == DragKind::Draw) markup.end();
     if (drag == DragKind::MoveShape) markup.endMove();
     if (drag == DragKind::ResizeShape) markup.endResize();
@@ -728,7 +758,8 @@ void App::onMouseUp(float x, float y, int button) {
 void App::onDoubleClick(float x, float y) {
     if (U.overWidget(x, y) || modal.kind) { onMouseDown(x, y, 0, 0); return; }
     if (!inside(rcViewport, x, y)) return;
-    if (mode == Mode::Image && doc.loaded() && !(annot && markup.tool != Tool::Hand) && panel != EditPanel::Crop) {
+    if (marking() && isSelTool(markup.tool)) { SetCapture(hwnd); onMouseDown(x, y, 0, 0); return; } // quick clicks are clicks
+    if (mode == Mode::Image && doc.loaded() && !(marking() && markup.tool != Tool::Hand) && panel != EditPanel::Crop) {
         if (std::fabs(view.s - 1) < 1e-3f) eachView([](ImageView& v, const D2D1_RECT_F&) { v.mode == 4 ? v.fitWhole(true) : v.fit(true); });
         else zoomViews(1.f / view.s, x, y, true);
         ensureTimer();
@@ -745,7 +776,7 @@ void App::onWheel(float x, float y, float delta, bool ctrl, bool horizontal) {
     if (U.wheel(x, y, horizontal ? -delta : delta)) { requestPaint(); ensureTimer(); return; }
     if (modal.kind || !inside(rcViewport, x, y)) return;
     if (mode == Mode::Image && doc.loaded()) {
-        if (S.wheel == 1 && !ctrl && !annot && panel == EditPanel::None) {
+        if (S.wheel == 1 && !ctrl && !editMode) {
             static DWORD last = 0;
             if (GetTickCount() - last < 160) return;
             last = GetTickCount();
@@ -789,9 +820,10 @@ bool App::onKey(UINT vk, bool down) {
     const bool ctrl = GetKeyState(VK_CONTROL) < 0, shift = GetKeyState(VK_SHIFT) < 0, alt = GetKeyState(VK_MENU) < 0;
     if (!down) {
         if (vk == VK_SPACE && spaceDown) { spaceDown = false; return true; }
-        return false;
+        return editMode && vk == VK_MENU; // Alt is "take away" for the selection tools, not the window menu
     }
     if (alt && vk == VK_F4) return false;
+    if (editMode && vk == VK_MENU) return true;
     if (modal.kind) {
         if (vk == VK_ESCAPE) { closeModal(); requestPaint(); return true; }
         if (modal.kind == 3) {
@@ -814,7 +846,7 @@ bool App::onKey(UINT vk, bool down) {
     auto done = [this] { ensureTimer(); requestPaint(); return true; };
     const float cx = (rcViewport.left + rcViewport.right) / 2, cy = (rcViewport.top + rcViewport.bottom) / 2;
     auto rotateViews = [this](int deg) {
-        if (editMode) { view.rotate(deg); bakeOrientationIntoImage(); }
+        if (editMode) rotateEdit(deg);
         else eachView([deg](ImageView& v, const D2D1_RECT_F&) { v.rotate(deg); });
     };
     if (ctrl) {
@@ -822,10 +854,14 @@ bool App::onKey(UINT vk, bool down) {
         case 'O': guardUnsaved([this] { openDialog(); }); return done();
         case 'S': if (ownsPixels()) return done(); if (img) saveAs(); else if (mdl) capture3d(2); return done();
         case 'V': if (panel != EditPanel::Heal) pasteImage(); return done();
-        case 'C': if (img && !ownsPixels()) copyImage(); else if (mdl) capture3d(1); return done();
-        case 'Z': if (panel == EditPanel::Bg) bgUndo(); else if (panel == EditPanel::Heal) { if (drag != DragKind::HealBrush) healUndo(); } else if (annot) { shift ? markup.redo() : markup.undo(); } else if (img && editMode) undoEdit(); return done();
-        case 'Y': if (annot) markup.redo(); return done();
-        case 'R': if (img && !annot && panel == EditPanel::None) rotateViews(shift ? -90 : 90); return done();
+        case 'C': if (img && !ownsPixels()) { if (editMode && sel.any()) selCopy(); else copyImage(); } else if (mdl) capture3d(1); return done();
+        case 'Z': if (panel == EditPanel::Bg) bgUndo(); else if (panel == EditPanel::Heal) { if (drag != DragKind::HealBrush) healUndo(); } else if (img && editMode) shift ? redoStep() : undoStep(); return done();
+        case 'Y': if (img && editMode) redoStep(); return done();
+        case 'A': if (img && marking()) selAll(); return done();
+        case 'D': if (img && marking()) selNone(); return done();
+        case 'I': if (img && marking() && shift) selInvert(); return done();
+        case 'J': if (img && marking() && sel.any() && !pixelsBusy()) selToLayer(); return done();
+        case 'R': if (img && panel == EditPanel::None) rotateViews(shift ? -90 : 90); return done();
         case '0': case VK_NUMPAD0: if (img) eachView([](ImageView& v, const D2D1_RECT_F&) { v.fit(true); }); else if (mdl) mv.view("iso"); return done();
         case VK_OEM_PLUS: case VK_ADD: if (img) zoomViews(1.25f, cx, cy, true); return done();
         case VK_OEM_MINUS: case VK_SUBTRACT: if (img) zoomViews(0.8f, cx, cy, true); return done();
@@ -863,7 +899,7 @@ bool App::onKey(UINT vk, bool down) {
         if (vk == VK_RETURN) { applyAdjust(); return done(); }
         if (vk == VK_ESCAPE) { adj = Adjust{}; fxActive = false; panel = EditPanel::None; return done(); }
     }
-    if (annot) {
+    if (img && editMode) {
         Tool t = Tool::Hand;
         bool tool = true;
         switch (vk) {
@@ -881,14 +917,29 @@ bool App::onKey(UINT vk, bool down) {
         default: tool = false;
         }
         if (tool) { setTool(t); return done(); }
+        if (vk == 'S') { cycleGroup(0); return done(); }
+        if (vk == 'Q') { cycleGroup(1); return done(); }
+        if (vk == 'W') { cycleGroup(2); return done(); }
+        if (vk == 'G') { openAi(); return done(); }
+        if ((vk == VK_OEM_4 || vk == VK_OEM_6) && isSelTool(markup.tool)) {
+            selBrush = vk == VK_OEM_4 ? std::max(4.f, std::round(selBrush / 1.2f)) : std::min(200.f, std::round(selBrush * 1.2f + 1));
+            return done();
+        }
         const float k = 1.f / view.s;
         if (vk == VK_OEM_4) { markup.setWidth(std::max(1.f, markup.curWidth(k) - 2), k); markup.endStyleEdit(); return done(); }
         if (vk == VK_OEM_6) { markup.setWidth(std::min(120.f, markup.curWidth(k) + 2), k); markup.endStyleEdit(); return done(); }
         if ((vk == VK_DELETE || vk == VK_BACK) && markup.selection()) { markup.deleteSelection(); return done(); }
+        if (vk == VK_DELETE || vk == VK_BACK) { if (sel.any()) selFill(0); return done(); }
+        if (vk == VK_ESCAPE && drag == DragKind::Select) { drag = DragKind::None; sel = selBase; ++sel.ver; return done(); }
+        if (vk == VK_ESCAPE && railMenu >= 0) { railMenu = -1; return done(); }
+        if (vk == VK_ESCAPE && jobBusy) { cancelJob(); return done(); }
+        if (vk == VK_ESCAPE && aiOpen) { closeAi(); return done(); }
+        if (vk == VK_ESCAPE && sel.any()) { selNone(); return done(); }
         if (vk == VK_ESCAPE && markup.selection()) { markup.deselect(); return done(); }
         if (vk == VK_ESCAPE && noteEdit >= 0) { closeNoteEditor(); return done(); }
-        if (vk == VK_ESCAPE || vk == VK_RETURN || vk == 'E') { toggleAnnot(0); return done(); }
+        if (vk == VK_ESCAPE || vk == VK_RETURN || vk == 'E') { toggleEdit(0); return done(); }
         if (vk == VK_SPACE) { spaceDown = true; return true; }
+        if (vk == VK_F2) return true; // files are renamed in the viewer only
     }
     if (editMode && vk == VK_ESCAPE) { toggleEdit(0); return done(); }
     switch (vk) {
@@ -942,13 +993,13 @@ bool App::onKey(UINT vk, bool down) {
             else { if (!editMode) toggleEdit(1); beginAdjust(); }
         }
         return done();
-    case 'F': if (img && !compare) { toggleAnnot(1); setTool(Tool::Hl); } return done();
-    case 'E': if (img && !compare) toggleAnnot(); return done();
+    case 'F': if (img && !compare) { toggleEdit(1); setTool(Tool::Hl); } return done();
+    case 'E': if (img && !compare) toggleEdit(1); return done();
     case 'C': if (img && !compare) { if (!editMode) toggleEdit(1); beginCrop(); } else if (mdl) capture3d(0); return done();
     case 'V': if (img || mdl) toggleCompare(); return done();
     case 'T': S.filmstrip = !S.filmstrip; S.save(); return done();
     case 'W': if (mdl) { bool v = !mv.wire; allModels([v](ModelView& m) { m.wire = v; m.invalidate(); }); } return done();
-    case 'G': if (mdl) { bool v = !mv.grid; allModels([v](ModelView& m) { m.grid = v; m.invalidate(); }); } return done();
+    case 'G': if (img && !compare) openAi(); else if (mdl) { bool v = !mv.grid; allModels([v](ModelView& m) { m.grid = v; m.invalidate(); }); } return done();
     case VK_SPACE:
         if (slideshow) { slidePaused = !slidePaused; armSlideTimer(); toast(T(slidePaused ? "slide.paused" : "slide.resumed")); }
         else if (mdl) { bool v = !mv.autoRotate; allModels([v](ModelView& m) { m.autoRotate = v; m.invalidate(); }); }

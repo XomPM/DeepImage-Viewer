@@ -116,6 +116,7 @@ void App::paint() {
     drawTitlebar();
     if (mode != Mode::Empty && !modal.kind) { drawSlidePill(); drawPicker(); }
     if (bgBusy) drawBgBusy();
+    if (mode != Mode::Image || loading || !errorKey.empty()) aiField.hide();
     drawCaptureMenu();
     drawUpdateBar();
     drawToasts();
@@ -366,14 +367,21 @@ void App::drawImageStage() {
     // hairline frame so the image edge reads on similar backgrounds
     G.stroke(R(-px, -px, view.imgW + px, view.imgH + px), P.line2, 0, px);
     bool useFx = fxActive && fx.head();
-    doc.draw(dc, view.s, useFx ? fx.head() : nullptr, useFx ? fx.tail() : nullptr);
-    if (panel != EditPanel::Crop) markup.draw(dc, true, annot && markup.tool == Tool::Hand ? px : 0);
+    const bool fxAll = useFx && !sel.any();
+    doc.draw(dc, view.s, fxAll ? fx.head() : nullptr, fxAll ? fx.tail() : nullptr);
+    if (useFx && sel.any()) { // adjustments apply inside the selection
+        dc->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), selPath()), nullptr);
+        doc.draw(dc, view.s, fx.head(), fx.tail());
+        dc->PopLayer();
+    }
+    if (panel != EditPanel::Crop) markup.draw(dc, true, marking() && markup.tool == Tool::Hand ? px : 0);
     dc->SetTransform(D2D1::Matrix3x2F::Identity());
     if (panel == EditPanel::Crop) drawCropOverlay();
+    if (panel == EditPanel::None || panel == EditPanel::Adjust) drawSelection();
     drawBgOverlay();
     drawHealOverlay();
     if (panel == EditPanel::None) { drawNotes(false, rcViewport); drawNoteCard(); }
-    if (annot && markup.tool == Tool::Eraser && mouseInViewport && !U.overWidget(U.mx, U.my)) {
+    if (marking() && markup.tool == Tool::Eraser && mouseInViewport && !U.overWidget(U.mx, U.my)) {
         float r = markup.ts().width / 2;
         G.circle(U.mx, U.my, r, rgba(0xFFFFFF, .95f), false, 1.5f);
         G.circle(U.mx, U.my, r, rgba(0, .5f), false, 1);
@@ -474,7 +482,7 @@ void App::drawModelStage() {
 // picture view: the same button for UV printing, in the bottom right corner while just looking at a picture
 void App::drawUvButton() {
     rcUv = {};
-    if (mode != Mode::Image || !doc.loaded() || compare || annot || editMode || panel != EditPanel::None || picking || slideshow || fullscreen) return;
+    if (mode != Mode::Image || !doc.loaded() || compare || editMode || panel != EditPanel::None || picking || slideshow || fullscreen) return;
     float bottom = rcViewport.bottom - 12;
     float fa = 1;
     if (immersive()) { // comes and goes with the floating filmstrip (or the toolbar when there is no strip)
@@ -546,6 +554,7 @@ float App::toolbarWidth(const std::vector<TbItem>& items) {
         case TbItem::Zoom: w += 62; break;
         case TbItem::Swatches: w += (markup.styleTool() == Tool::Hl ? 5 : 8) * 26 + 34; break;
         case TbItem::Width: w += 172; break;
+        case TbItem::Slider: w += it.compact ? 98 : G.textWidth(T(it.tip), 12, 500) + 146; break;
         case TbItem::Primary: w += G.textWidth(it.label, 12.5f, 600) + 44; break;
         }
         w += 2;
@@ -639,6 +648,15 @@ void App::toolbar(uint64_t id, const std::vector<TbItem>& items, float cx, float
             x += 172;
             break;
         }
+        case TbItem::Slider: {
+            const float tw = it.compact ? 0 : G.textWidth(T(it.tip), 12, 500) + 10, sw = it.compact ? 52.f : 90.f;
+            if (!it.compact) G.text(T(it.tip), RW(x + 6, r.top, tw, 44), 12, P.text2, 500);
+            else U.add(id ^ (n * 7919) ^ 1, RW(x, r.top, 98, 44)).tip = it.tip;
+            U.slider(id ^ (n * 7919), RW(x + tw + 6, r.top + 12, sw, 20), clampf(it.val, it.mn, it.mx), it.mn, it.mx, it.set);
+            G.text(fmtf(L"%.0f", it.val), RW(x + tw + sw + 14, r.top, 32, 44), 11.5f, P.text2, 600);
+            x += tw + sw + 46;
+            break;
+        }
         case TbItem::Primary: {
             float bw = G.textWidth(it.label, 12.5f, 600) + 44;
             U.textButton(id ^ (n * 7919), RW(x + 2, r.top + 6, bw - 4, 32), it.label, it.action, true, it.icon);
@@ -652,34 +670,13 @@ void App::toolbar(uint64_t id, const std::vector<TbItem>& items, float cx, float
 
 void App::drawToolbars() {
     const float cx = cxOf(rcViewport), top = rcViewport.top + 14;
-    if (fullscreen && !mouseInViewport && !S.pinChrome) return;
+    if (fullscreen && !mouseInViewport && !S.pinChrome && !aiOpen) return; // (the text field takes the pointer out of our window)
     const float fa = immersive() ? barRv.alpha(GetTickCount()) : 1.f;
     if (fa <= 0) return;
     Fade fade(fa);
     if (mode == Mode::Image && doc.loaded()) {
         const float vcx = cxOf(rcViewport), vcy = cyOf(rcViewport);
-        if (annot) {
-            // the hand tool edits the selected shape, so it shows that shape's controls
-            const Tool stt = markup.styleTool();
-            const bool hasColor = stt != Tool::Eraser && stt != Tool::Hand && stt != Tool::Mosaic && stt != Tool::Note && stt != Tool::Image;
-            const bool hasWidth = stt != Tool::Hand && stt != Tool::Mask && stt != Tool::Note && stt != Tool::Image;
-            const bool hasFill = markup.tool == Tool::Rect || markup.tool == Tool::Ellipse;
-            std::vector<TbItem> it;
-            if (hasColor) { it.push_back({TbItem::Swatches}); if (hasWidth) it.push_back({TbItem::Sep}); }
-            if (hasWidth) it.push_back({TbItem::Width});
-            if (hasFill) it.push_back({TbItem::Btn, "square-dashed", "tool.fill", [this] { markup.ts().fill = !markup.ts().fill; requestPaint(); }, markup.ts().fill});
-            if (markup.tool == Tool::Hand && markup.selection())
-                it.push_back({TbItem::Btn, "trash", "tool.delete", [this] { markup.deleteSelection(); requestPaint(); }});
-            if (!it.empty()) it.push_back({TbItem::Sep});
-            it.push_back({TbItem::Btn, "trash", "clear", [this] {
-                              confirm(T("clear"), T("confirm.clear"), {{T("cancel"), nullptr}, {T("clear"), [this] { markup.clear(); toast(T("cleared")); }, false, true}});
-                          }, false, markup.count() > 0});
-            it.push_back({TbItem::Btn, "copy", "copy", [this] { copyImage(); }});
-            it.push_back({TbItem::Btn, "download", "save", [this] { saveAs(); }});
-            it.push_back({TbItem::Primary, "check", nullptr, [this] { toggleAnnot(0); }, false, true, T("done")});
-            toolbar(hid("tb.annot"), it, cx, top);
-            drawRail();
-        } else if (editMode) {
+        if (editMode) {
             if (panel == EditPanel::Crop) {
                 // bottom crop bar
                 std::vector<std::wstring> names = {T("edit.free"), T("edit.original"), L"1:1", L"4:3", L"3:2", L"16:9"};
@@ -703,26 +700,11 @@ void App::drawToolbars() {
                 U.textButton(hid("crop.cancel"), RW(r.left + 16 + sw, r.top + 8, bw1, 32), T("cancel"), [this] { panel = EditPanel::None; requestPaint(); });
                 U.textButton(hid("crop.apply"), RW(r.left + 24 + sw + bw1, r.top + 8, bw2, 32), T("apply"), [this] { applyCrop(); }, true);
             }
-            std::vector<TbItem> it = {
-                {TbItem::Btn, "crop", "edit.crop", [this] { beginCrop(); }, panel == EditPanel::Crop, !ownsPixels(), TL("edit.crop")},
-                {TbItem::Btn, "scaling", "edit.resize", [this] { openResize(); }, false, !ownsPixels(), TL("edit.resize")},
-                {TbItem::Btn, "wand-sparkles", "edit.bg", [this] { removeBackground(); }, bgBusy || panel == EditPanel::Bg, panel == EditPanel::None && !bgBusy, TL("edit.bg")},
-                {TbItem::Btn, "sparkles", "edit.heal", [this] { beginHeal(); }, panel == EditPanel::Heal, panel == EditPanel::None && !bgBusy, TL("edit.heal")},
-                {TbItem::Btn, "sliders-horizontal", "edit.adjust", [this] { panel == EditPanel::Adjust ? (void)(panel = EditPanel::None, adj = Adjust{}, fxActive = false) : beginAdjust(); requestPaint(); },
-                 panel == EditPanel::Adjust, !ownsPixels(), TL("edit.adjust")},
-                {TbItem::Sep},
-                {TbItem::Btn, "rotate-ccw", "rotate.left", [this] { view.rotate(-90); bakeOrientationIntoImage(); }, false, panel == EditPanel::None},
-                {TbItem::Btn, "rotate-cw", "rotate.right", [this] { view.rotate(90); bakeOrientationIntoImage(); }, false, panel == EditPanel::None},
-                {TbItem::Btn, "flip-h", "flip.h", [this] { view.flip(true); bakeOrientationIntoImage(); }, false, panel == EditPanel::None},
-                {TbItem::Btn, "flip-v", "flip.v", [this] { view.flip(false); bakeOrientationIntoImage(); }, false, panel == EditPanel::None},
-                {TbItem::Sep},
-                {TbItem::Btn, "undo-2", "edit.undo", [this] { undoEdit(); }, false, !editUndo.empty() && !ownsPixels()},
-                {TbItem::Btn, "download", "save", [this] { saveAs(); }, false, !ownsPixels()},
-                {TbItem::Primary, "check", nullptr, [this] { toggleEdit(0); }, false, true, T("done")},
-            };
-            // crop label is long in Korean: keep labels only on wide windows
-            if (rw(rcViewport) < 1100) for (auto& i : it) if (i.type == TbItem::Btn) i.label = nullptr;
-            toolbar(hid("tb.edit"), it, cx, top);
+            drawRail();
+            drawEditBar(cx, top);
+            drawSelBar();
+            drawAiCard();
+            drawRailMenu();
         } else {
             auto fitOn = [this](int m) { return S.fitMode == m && view.fitted; };
             auto all = [this](auto f) { eachView([&](ImageView& v, const D2D1_RECT_F&) { f(v); }); };
@@ -745,8 +727,7 @@ void App::drawToolbars() {
                 {TbItem::Btn, "columns-2", "compare", [this] { toggleCompare(); }, compare, files.size() > 1},
                 {TbItem::Btn, "play", "slideshow", [this] { toggleSlideshow(); }, slideshow, files.size() > 1},
                 {TbItem::Btn, "pipette", "picker", [this] { togglePicker(); }, picking},
-                {TbItem::Btn, "pen-line", "annotate", [this] { toggleAnnot(1); }, false, !compare, TL("annot.title")},
-                {TbItem::Btn, "sliders-horizontal", "edit", [this] { toggleEdit(1); }, false, !compare, TL("edit")},
+                {TbItem::Btn, "pen-line", "edit", [this] { toggleEdit(1); }, false, !compare, TL("edit")},
                 {TbItem::Sep},
                 {TbItem::Btn, "copy", compare ? "copy.compare" : "copy", [this] { copyImage(); }},
                 {TbItem::Btn, "download", "save", [this] { saveAs(); }, false, !compare},
@@ -797,30 +778,6 @@ void App::drawToolbars() {
         g.click = [this, inv] { allModels([](ModelView& m) { m.toggleUp(); }); if (section) applySection(); inv(); };
         if (U.isHot(g.id)) G.fill(b, P.hover, 9);
         G.text(mv.upAxis() == 2 ? L"Z↑" : L"Y↑", b, 12, P.text, 700, AC);
-    }
-}
-
-void App::drawRail() {
-    struct RI { int type; Tool tool; const char* icon; const char* tip; };
-    const RI items[] = {{0, Tool::Hand, "hand", "tool.hand"}, {1}, {0, Tool::Pen, "pen-line", "tool.pen"}, {0, Tool::Hl, "highlighter", "tool.hl"}, {1},
-                        {0, Tool::Line, "minus", "tool.line"}, {0, Tool::Arrow, "move-up-right", "tool.arrow"}, {0, Tool::Rect, "square", "tool.rect"},
-                        {0, Tool::Ellipse, "circle", "tool.ellipse"}, {1}, {0, Tool::Mosaic, "mosaic", "tool.mosaic"}, {0, Tool::Mask, "mask", "tool.mask"},
-                        {1}, {0, Tool::Note, "message-square-plus", "tool.note"}, {0, Tool::Eraser, "eraser", "tool.eraser"}, {1}, {2}, {3}};
-    float h = 10;
-    for (auto& i : items) h += i.type == 1 ? 9 : 40;
-    D2D1_RECT_F r = RW(rcViewport.left + 14, cyOf(rcViewport) - h / 2, 48, h);
-    U.glassPanel(r, 14);
-    U.add(hid("rail"), r);
-    float y = r.top + 5;
-    int n = 0;
-    for (auto& i : items) {
-        ++n;
-        if (i.type == 1) { G.fill(RW(r.left + 12, y + 4, 24, 1), P.line2); y += 9; continue; }
-        D2D1_RECT_F b = RW(r.left + 5, y, 38, 38);
-        if (i.type == 0) U.toolButton(hid("rail", n), b, i.icon, i.tip, [this, t = i.tool] { setTool(t); }, markup.tool == i.tool);
-        else if (i.type == 2) U.toolButton(hid("rail", n), b, "undo-2", "undo", [this] { markup.undo(); requestPaint(); }, false, markup.canUndo());
-        else U.toolButton(hid("rail", n), b, "redo-2", "redo", [this] { markup.redo(); requestPaint(); }, false, markup.canRedo());
-        y += 40;
     }
 }
 
@@ -1068,7 +1025,7 @@ void App::drawStatus() {
     std::wstring s = statusText();
     if (s.empty() || panel == EditPanel::Crop) return;
     float w = G.textWidth(s, 11.5f, 600) + 22;
-    float x = rcViewport.left + (annot ? 76 : 14);
+    float x = rcViewport.left + 14;
     D2D1_RECT_F r = RW(x, rcViewport.bottom - 42, w, 28);
     G.fill(r, P.glass, 8);
     G.stroke(r, P.glassLine, 8, 1);
@@ -1076,7 +1033,7 @@ void App::drawStatus() {
 }
 
 void App::drawNav() {
-    if (annot || panel == EditPanel::Crop || files.size() < 2) return;
+    if (editMode || files.size() < 2) return;
     const float fa = S.pinChrome ? 1.f : navRv.alpha(GetTickCount());
     if (fa <= 0) return;
     Fade fade(fa);
@@ -1173,7 +1130,7 @@ void App::drawModal() {
     auto& bg = U.add(hid("modal.bg"), R(0, 0, G.W(), G.H()));
     if (modal.kind == 1 || modal.kind == 2) bg.click = [this] { closeModal(); requestPaint(); };
     float W = modal.kind == 4 ? 420.f : modal.kind == 5 ? 600.f : 470.f;
-    float H = modal.kind == 1 ? 650.f : modal.kind == 2 ? 540.f : modal.kind == 3 ? 300.f : modal.kind == 5 ? 490.f : 200.f;
+    float H = modal.kind == 1 ? 650.f : modal.kind == 2 ? 540.f : modal.kind == 3 ? 300.f : modal.kind == 5 ? 490.f : modal.kind == 7 ? 326.f : 200.f;
     if (modal.kind == 4) {
         auto l = G.layout(modal.message, 13, 400, W - 40, 400, AL, true);
         DWRITE_TEXT_METRICS m{};
@@ -1193,6 +1150,7 @@ void App::drawModal() {
 
     if (modal.kind == 5) { drawTour(c); return; }
     if (modal.kind == 6) { drawRename(c); return; }
+    if (modal.kind == 7) { drawAiKey(c); return; }
     if (modal.kind == 1) {
         auto group = [&](const char* k) { G.text(T(k), RW(x, y, w, 18), 10.5f, P.text3, 700); y += 24; };
         auto rowSeg = [&](const char* k, std::vector<std::wstring> items, std::vector<const char*> icons, int sel, std::function<void(int)> on, int n) {
@@ -1675,7 +1633,7 @@ void App::drawBgBusy() {
         float a = t + i * 0.785f;
         G.circle(cx + std::cos(a) * 9, cy + std::sin(a) * 9, 2.2f, D2D1::ColorF(P.accent.r, P.accent.g, P.accent.b, (i + 1) / 8.f));
     }
-    const wchar_t* title = bgDownloading ? T("bg.downloading") : T("bg.working");
+    const wchar_t* title = bgDownloading ? T("bg.downloading") : T(bgKind == 2 ? "sel.finding" : "bg.working");
     G.text(title, RW(r.left + 54, r.top + 14, w - 70, 32), 13, P.text, 600);
     if (bgDownloading) {
         D2D1_RECT_F bar = RW(r.left + 20, r.top + 58, w - 40, 6);

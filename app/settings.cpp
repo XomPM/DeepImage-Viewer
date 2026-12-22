@@ -35,6 +35,7 @@ void Settings::load() {
     capOverlay = getDword(k, L"CapOverlay", 1) != 0;
     capOpen = getDword(k, L"CapOpen", 1) != 0;
     notesShow = getDword(k, L"NotesShow", 1) != 0;
+    aiPro = getDword(k, L"AiPro", 0) != 0;
     updateLast = getDword(k, L"UpdateLastCheck", 0);
     thumbColor = getDword(k, L"ThumbColor", 0);
     thumbColorAll = getDword(k, L"ThumbColorAll", 0) != 0;
@@ -71,6 +72,7 @@ void Settings::save() const {
     setDword(k, L"CapOverlay", capOverlay);
     setDword(k, L"CapOpen", capOpen);
     setDword(k, L"NotesShow", notesShow);
+    setDword(k, L"AiPro", aiPro);
     setDword(k, L"UpdateLastCheck", updateLast);
     setDword(k, L"ThumbColor", thumbColor);
     setDword(k, L"ThumbColorAll", thumbColorAll);
