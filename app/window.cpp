@@ -27,7 +27,7 @@ public:
     ULONG STDMETHODCALLTYPE Release() override { return --ref_; }
     HRESULT STDMETHODCALLTYPE DragEnter(IDataObject* d, DWORD, POINTL, DWORD* eff) override {
         FORMATETC f{CF_HDROP, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
-        ok_ = d && SUCCEEDED(d->QueryGetData(&f));
+        ok_ = d && !A.draggingOut && SUCCEEDED(d->QueryGetData(&f)); // not our own thumbnail
         *eff = ok_ ? DROPEFFECT_COPY : DROPEFFECT_NONE;
         A.dropHover = ok_;
         A.requestPaint();
@@ -40,11 +40,12 @@ public:
         *eff = DROPEFFECT_NONE;
         FORMATETC f{CF_HDROP, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
         STGMEDIUM m{};
-        if (d && SUCCEEDED(d->GetData(&f, &m))) {
+        if (ok_ && d && SUCCEEDED(d->GetData(&f, &m))) {
             HDROP drop = (HDROP)GlobalLock(m.hGlobal);
             wchar_t path[MAX_PATH * 4];
             if (drop && DragQueryFileW(drop, 0, path, (UINT)std::size(path))) {
                 std::wstring p = path;
+                if (A.modal.kind == 5) A.closeModal();
                 A.guardUnsaved([p] { A.openPath(p); });
                 *eff = DROPEFFECT_COPY;
             }
@@ -348,6 +349,7 @@ LRESULT App::proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         return 0;
     }
     case WM_APP_BG: onBgJob((BgJob*)l); return 0;
+    case WM_APP_HEAL: onHealResult((HealResult*)l); return 0;
     case WM_APP_BG_STAGE: onBgStage((uint64_t)w, (BgStage*)l); return 0;
     case WM_APP_UPD: onUpdateMsg(w, l); return 0;
     case WM_CTLCOLOREDIT:
@@ -460,7 +462,7 @@ bool App::needsAnimation() {
     }
     if (view.animating() || (compare && viewR.animating())) return true;
     if (compare && (loadingR || docR.frameCount() > 1)) return true;
-    if (bgBusy || bgStageBusy) return true; // spinner / recompute dot
+    if (bgBusy || bgStageBusy || healBusy) return true; // spinner / recompute dot
     if (mode == Mode::Model && (mv.animating() || (compare && compareModels && mvR.animating()))) return true;
     if (mode == Mode::Image && doc.frameCount() > 1 && !editMode) return true;
     if (loading) return true;
@@ -497,6 +499,9 @@ int App::cropHitTest(float x, float y) {
 void App::onMouseDown(float x, float y, int button, WPARAM keys) {
     downX = lastX = x;
     downY = lastY = y;
+    stripPress = -1;
+    if (button == 0 && !modal.kind)
+        for (auto& [k, r] : stripHits) if (inside(rcStrip, x, y) && inside(r, x, y)) stripPress = k;
     if (button == 0 && U.mouseDown(x, y)) { requestPaint(); return; }
     if (modal.kind) return;
     // compare mode: right-click a thumbnail to put it in the right pane
@@ -538,6 +543,16 @@ void App::onMouseDown(float x, float y, int button, WPARAM keys) {
                 return;
             }
         }
+        if (button == 0 && panel == EditPanel::Heal && healTool && !spaceDown) {
+            if (healBusy == 2) return;
+            const auto p = view.toImage(x, y);
+            heal.beginStroke();
+            healLast = p;
+            healStrokeRect = heal.stroke(p.x, p.y, p.x, p.y, bgBrush / 2 / view.s, healTool == 1);
+            healShow(healStrokeRect);
+            drag = DragKind::HealBrush;
+            return;
+        }
         if (button == 0 && panel == EditPanel::Crop) {
             cropHandle = cropHitTest(x, y);
             if (cropHandle >= 0) drag = DragKind::Crop;
@@ -575,12 +590,17 @@ void App::onMouseDown(float x, float y, int button, WPARAM keys) {
 }
 
 void App::onMouseMove(float x, float y, WPARAM keys) {
+    if (stripPress >= 0) {
+        if (!(keys & MK_LBUTTON)) stripPress = -1;
+        else if (std::hypot(x - downX, y - downY) > 6) { const int k = stripPress; stripPress = -1; dragOut(k); return; }
+    }
     bool redraw = U.mouseMove(x, y);
     if (redraw) { SetTimer(hwnd, 2, 460, nullptr); }
     bool inVp = inside(rcViewport, x, y);
     if (inVp != mouseInViewport) { mouseInViewport = inVp; redraw = true; }
     if (drag == DragKind::None) pokeChrome(x, y);
     if (panel == EditPanel::Bg && (bgTool == 1 || bgTool == 2) && (inVp || drag == DragKind::BgBrush)) redraw = true; // brush cursor
+    if (panel == EditPanel::Heal && healTool && (inVp || drag == DragKind::HealBrush)) redraw = true;
     if (noting && mode == Mode::Image && inVp) redraw = true; // where the note would go
     if ((measuring || noting) && drag == DragKind::None && mode == Mode::Model && !U.overWidget(x, y)) pickMeasure(x, y, false);
     if (picking) {
@@ -605,6 +625,15 @@ void App::onMouseMove(float x, float y, WPARAM keys) {
             if (bgStrokeRect.empty()) bgStrokeRect = r;
             else bgStrokeRect = {std::min(bgStrokeRect.x0, r.x0), std::min(bgStrokeRect.y0, r.y0), std::max(bgStrokeRect.x1, r.x1), std::max(bgStrokeRect.y1, r.y1)};
         }
+        redraw = true;
+        break;
+    }
+    case DragKind::HealBrush: {
+        const auto p = view.toImage(x, y);
+        const HealRect r = heal.stroke(healLast.x, healLast.y, p.x, p.y, bgBrush / 2 / view.s, healTool == 1);
+        healLast = p;
+        healShow(r);
+        healStrokeRect.add(r);
         redraw = true;
         break;
     }
@@ -656,11 +685,13 @@ void App::onMouseMove(float x, float y, WPARAM keys) {
 }
 
 void App::onMouseUp(float x, float y, int button) {
+    if (button == 0) stripPress = -1;
     if (button == 0 && U.mouseUp(x, y)) { requestPaint(); ensureTimer(); return; }
     if (drag == DragKind::Draw) markup.end();
     if (drag == DragKind::MoveShape) markup.endMove();
     if (drag == DragKind::ResizeShape) markup.endResize();
     if (drag == DragKind::BgBrush) bge.endStroke(bgStrokeRect);
+    if (drag == DragKind::HealBrush) heal.endStroke(healStrokeRect);
     if (drag == DragKind::BgArea) {
         int x0 = (int)std::floor(std::min(bgAreaA.x, bgAreaB.x)), y0 = (int)std::floor(std::min(bgAreaA.y, bgAreaB.y));
         int x1 = (int)std::ceil(std::max(bgAreaA.x, bgAreaB.x)), y1 = (int)std::ceil(std::max(bgAreaA.y, bgAreaB.y));
@@ -749,6 +780,9 @@ bool App::onKey(UINT vk, bool down) {
         if (modal.kind == 3) {
             if (vk == VK_TAB) { focusField ^= 1; requestPaint(); }
             else if (vk == VK_RETURN) applyResize();
+        } else if (modal.kind == 5) {
+            if (vk == VK_RIGHT || vk == VK_RETURN || vk == VK_SPACE || vk == VK_NEXT) tourGo(1);
+            else if (vk == VK_LEFT || vk == VK_PRIOR) tourGo(-1);
         } else if (modal.kind == 4 && vk == VK_RETURN && !modal.buttons.empty()) {
             auto a = modal.buttons.back().action;
             closeModal();
@@ -767,10 +801,10 @@ bool App::onKey(UINT vk, bool down) {
     if (ctrl) {
         switch (vk) {
         case 'O': guardUnsaved([this] { openDialog(); }); return done();
-        case 'S': if (panel == EditPanel::Bg) return done(); if (img) saveAs(); else if (mdl) capture3d(2); return done();
-        case 'V': pasteImage(); return done();
-        case 'C': if (img && panel != EditPanel::Bg) copyImage(); else if (mdl) capture3d(1); return done();
-        case 'Z': if (panel == EditPanel::Bg) bgUndo(); else if (annot) { shift ? markup.redo() : markup.undo(); } else if (img && editMode) undoEdit(); return done();
+        case 'S': if (ownsPixels()) return done(); if (img) saveAs(); else if (mdl) capture3d(2); return done();
+        case 'V': if (panel != EditPanel::Heal) pasteImage(); return done();
+        case 'C': if (img && !ownsPixels()) copyImage(); else if (mdl) capture3d(1); return done();
+        case 'Z': if (panel == EditPanel::Bg) bgUndo(); else if (panel == EditPanel::Heal) { if (drag != DragKind::HealBrush) healUndo(); } else if (annot) { shift ? markup.redo() : markup.undo(); } else if (img && editMode) undoEdit(); return done();
         case 'Y': if (annot) markup.redo(); return done();
         case 'R': if (img && !annot && panel == EditPanel::None) rotateViews(shift ? -90 : 90); return done();
         case '0': case VK_NUMPAD0: if (img) eachView([](ImageView& v, const D2D1_RECT_F&) { v.fit(true); }); else if (mdl) mv.view("iso"); return done();
@@ -792,6 +826,18 @@ bool App::onKey(UINT vk, bool down) {
         if (vk == VK_OEM_6) { bgBrush = std::min(300.f, std::round(bgBrush * 1.2f + 1)); return done(); }
         if (vk == VK_SPACE) { spaceDown = true; return true; }
         if (vk != VK_F11 && vk != VK_TAB && vk != VK_OEM_PLUS && vk != VK_ADD && vk != VK_OEM_MINUS && vk != VK_SUBTRACT && vk != '0' && vk != VK_NUMPAD0)
+            return true; // the editor owns the other keys
+    }
+    if (panel == EditPanel::Heal) {
+        if (drag == DragKind::HealBrush) return true; // finish the stroke first
+        if (vk == VK_RETURN) { applyHeal(); return done(); }
+        if (vk == VK_ESCAPE) { closeHeal(true); return done(); }
+        if (vk >= '1' && vk <= '3') { healTool = (int)(vk - '1'); return done(); }
+        if (vk == VK_DELETE) { healRun(0); return done(); }
+        if (vk == VK_OEM_4) { bgBrush = std::max(4.f, std::round(bgBrush / 1.2f)); return done(); }
+        if (vk == VK_OEM_6) { bgBrush = std::min(300.f, std::round(bgBrush * 1.2f + 1)); return done(); }
+        if (vk == VK_SPACE) { spaceDown = true; return true; }
+        if (vk != VK_F11 && vk != VK_OEM_PLUS && vk != VK_ADD && vk != VK_OEM_MINUS && vk != VK_SUBTRACT && vk != '0' && vk != VK_NUMPAD0)
             return true; // the editor owns the other keys
     }
     if (panel == EditPanel::Adjust) {
@@ -831,6 +877,7 @@ bool App::onKey(UINT vk, bool down) {
     case VK_LEFT: guardUnsaved([this] { go(-1); }); return done();
     case VK_NEXT: guardUnsaved([this] { goFolder(1); }); return done();
     case VK_PRIOR: guardUnsaved([this] { goFolder(-1); }); return done();
+    case VK_F1: openTour(true); return done();
     case VK_F5: toggleSlideshow(); return done();
     case 'I': if (img) togglePicker(); return done();
     case 'P': togglePin(); return done();
@@ -851,6 +898,7 @@ bool App::onKey(UINT vk, bool down) {
         return done();
     case 'X': if (mdl) toggleSection(); return done();
     case 'B': if (img) removeBackground(); else if (mdl) { bool v = !mv.bbox; allModels([v](ModelView& m) { m.bbox = v; m.invalidate(); }); } return done();
+    case 'J': if (img && !compare) beginHeal(); return done();
     case VK_F11: toggleFullscreen(); return done();
     case VK_ESCAPE:
         // cancel what is in progress first; minimise only when there is nothing to cancel

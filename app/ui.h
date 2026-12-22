@@ -42,6 +42,7 @@ public:
     bool overWidget(float x, float y) const;
     HCURSOR cursorAt(float x, float y) const;
     bool tooltipDue();                        // hover timer elapsed and tooltip not yet shown
+    void cancelPress() { active_ = 0; leftDown = false; } // the press turned into something else
     void clearHover() { hot_ = 0; tipShown_ = false; }
 
     // layers (modal dialogs set this to block lower layers)

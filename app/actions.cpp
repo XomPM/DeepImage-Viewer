@@ -4,6 +4,7 @@
 #include "archive.h"
 #include "bgremove.h"
 #include "i18n.h"
+#include "metastrip.h"
 #include "settings.h"
 #include <dwmapi.h>
 #include <shellapi.h>
@@ -244,6 +245,7 @@ void App::show(int i, bool force) {
     if (compare && files[i].kind != (compareModels ? Kind::Model : Kind::Image)) toggleCompare(0);
     bgCutout = false;
     if (bgBusy && !bgDownloading) { bgBusy = false; ++bgSeq; } // a cut-out of the old picture is no use any more
+    if (panel == EditPanel::Heal) closeHeal(false);
     if (panel == EditPanel::Bg) closeBg(false); // the new picture replaces the preview anyway
     // measurements on the left pane belong to the file that is being replaced
     measures.erase(std::remove_if(measures.begin(), measures.end(), [](const Measurement& m) { return !m.right; }), measures.end());
@@ -447,6 +449,11 @@ void App::toggleEdit(int on) {
     if (!v) {
         if (panel == EditPanel::Adjust) { adj = Adjust{}; fxActive = false; }
         if (panel == EditPanel::Bg) applyBg(); // "Done" keeps the refined cut-out
+        if (panel == EditPanel::Heal) {
+            if (healBusy) { healThen = 2; return; }         // leaves when the worker is done
+            if (heal.hasMask()) { healRun(2); return; }
+            applyHeal();
+        }
         panel = EditPanel::None;
     }
     editMode = v;
@@ -894,8 +901,14 @@ ComPtr<IWICBitmap> App::composite(bool white, bool withMarkup, bool withEffects)
     }, white);
 }
 
+bool App::untouched() {
+    const bool notesShown = !notes.empty() && S.notesShow && notesKey == cur.path;
+    return !editDirty && editUndo.empty() && !fxActive && !markup.count() && !notesShown && view.rot == 0 && view.fx > 0 && view.fy > 0 &&
+           doc.img.orientation <= 1 && !doc.img.fromSvg;
+}
+
 void App::saveAs() {
-    if (!doc.loaded()) return;
+    if (!doc.loaded() || ownsPixels()) return;
     auto encs = availableEncoders();
     ComPtr<IFileSaveDialog> d;
     if (FAILED(CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&d)))) return;
@@ -920,7 +933,12 @@ void App::saveAs() {
         for (int i = 0; i < 7; ++i) cz->AddControlItem(101, 200 + qs[i], std::to_wstring(qs[i]).c_str());
         cz->SetSelectedControlItem(101, 295); // 95
         cz->EndVisualGroup();
-        cz->AddCheckButton(102, T("save.keepmeta"), TRUE);
+        cz->StartVisualGroup(102, T("save.hidden"));
+        cz->AddComboBox(103);
+        cz->AddControlItem(103, 300, T("save.hidden.keep"));
+        cz->AddControlItem(103, 301, T("save.hidden.strip"));
+        cz->SetSelectedControlItem(103, 300);
+        cz->EndVisualGroup();
     }
     if (FAILED(d->Show(hwnd))) return;
     ComPtr<IShellItem> it;
@@ -934,18 +952,44 @@ void App::saveAs() {
     // honour a typed extension
     std::wstring e = extOf(out);
     for (auto& en : encs) if (lower(en.exts).find(L"*." + e + L";") != std::wstring::npos || lower(en.exts) == L"*." + e || lower(en.exts).ends_with(L";*." + e)) container = en.container;
-    DWORD q = 295;
-    BOOL keep = TRUE;
-    if (cz) { cz->GetSelectedControlItem(101, &q); cz->GetCheckButtonState(102, &keep); }
+    DWORD q = 295, hidden = 300;
+    if (cz) { cz->GetSelectedControlItem(101, &q); cz->GetSelectedControlItem(103, &hidden); }
+    const bool strip = hidden == 301;
     float quality = (q - 200) / 100.f;
     bool flatten = container == GUID_ContainerFormatJpeg || container == GUID_ContainerFormatBmp;
-    notesInOutput = _wcsicmp(out.c_str(), cur.path.c_str()) != 0;
-    auto px = composite(flatten);
-    notesInOutput = true;
-    if (!px || !saveBitmap(out, container, px.Get(), quality, cur.path, keep != FALSE)) { toast(T("save.failed"), true); return; }
+    std::vector<uint8_t> source, bytes; // read now: the picture may be saved over itself
+    unsigned found = 0;
+    if (strip && readFileBytes(cur.path, source)) found = metaScan(source);
+    // an unedited picture keeps its compressed data as it is: no quality loss, animation and colour profile stay
+    const bool lossless = strip && container == doc.img.container && (q >= 295 || container == GUID_ContainerFormatPng) && untouched() && metaStrip(source, bytes);
+    bool ok;
+    if (lossless) ok = writeFileBytes(out, bytes);
+    else {
+        notesInOutput = _wcsicmp(out.c_str(), cur.path.c_str()) != 0;
+        auto px = composite(flatten);
+        notesInOutput = true;
+        ok = px && saveBitmap(out, container, px.Get(), quality, cur.path, !strip);
+    }
+    if (!ok) { toast(T("save.failed"), true); return; }
     markup.markSaved();
     editDirty = false;
-    toast(std::wstring(T("saved")) + L" · " + fileName(out));
+    std::wstring msg = std::wstring(T("saved")) + L" · " + fileName(out);
+    bool leftover = false;
+    if (strip) {
+        // look at the file that was really written, whatever the encoder put into it
+        if (readFileBytes(out, source) && metaScan(source)) leftover = !(metaStrip(source, bytes) && !metaScan(bytes) && writeFileBytes(out, bytes));
+        std::wstring names;
+        auto name = [&](unsigned kind, const wchar_t* n) { if (found & kind) names += (names.empty() ? L"" : L", ") + std::wstring(n); };
+        name(kMetaExif, L"EXIF");
+        name(kMetaXmp, L"XMP");
+        name(kMetaPrompt, T("save.prompt"));
+        name(kMetaC2pa, L"C2PA");
+        name(kMetaIptc, L"IPTC");
+        name(kMetaOther, T("save.other"));
+        msg += L" · " + (names.empty() ? std::wstring(T("save.clean")) : std::wstring(T("save.stripped")) + L": " + names);
+    }
+    if (leftover) toast(T("save.leftover"), true);
+    else toast(msg);
     if (!_wcsicmp(dirName(out).c_str(), dirName(cur.path).c_str())) refreshFolder();
 }
 

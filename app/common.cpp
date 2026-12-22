@@ -82,6 +82,22 @@ std::wstring exeDir() {
     DWORD n = GetModuleFileNameW(nullptr, buf, (DWORD)std::size(buf));
     return dirName(std::wstring(buf, n));
 }
+bool writeFileBytes(const std::wstring& path, const std::vector<uint8_t>& data) {
+    const std::wstring tmp = path + L".dvtmp";
+    HANDLE h = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    bool ok = true;
+    for (size_t at = 0; at < data.size() && ok;) {
+        DWORD w = 0;
+        ok = WriteFile(h, data.data() + at, (DWORD)std::min<size_t>(data.size() - at, 1u << 30), &w, nullptr) && w;
+        at += w;
+    }
+    CloseHandle(h);
+    if (ok) ok = MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+    if (!ok) DeleteFileW(tmp.c_str());
+    return ok;
+}
+
 bool readFileBytes(const std::wstring& path, std::vector<uint8_t>& out, uint64_t limit) {
     HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
     if (h == INVALID_HANDLE_VALUE) return false;

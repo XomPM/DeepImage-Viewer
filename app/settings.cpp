@@ -45,6 +45,9 @@ void Settings::load() {
     wchar_t buf[2048];
     sz = sizeof buf;
     if (RegQueryValueExW(k, L"LastDir", nullptr, &type, (BYTE*)buf, &sz) == ERROR_SUCCESS && type == REG_SZ) lastDir.assign(buf, wcsnlen(buf, sz / 2));
+    sz = sizeof buf;
+    if (RegQueryValueExW(k, L"TourVersion", nullptr, &type, (BYTE*)buf, &sz) == ERROR_SUCCESS && type == REG_SZ) tourVersion.assign(buf, wcsnlen(buf, sz / 2));
+    usedBefore = RegQueryValueExW(k, L"Theme", nullptr, nullptr, nullptr, nullptr) == ERROR_SUCCESS;
     RegCloseKey(k);
 }
 
@@ -73,6 +76,7 @@ void Settings::save() const {
     setDword(k, L"ThumbColorAll", thumbColorAll);
     if (hasPlacement) RegSetValueExW(k, L"Placement", 0, REG_BINARY, (const BYTE*)&placement, sizeof placement);
     RegSetValueExW(k, L"LastDir", 0, REG_SZ, (const BYTE*)lastDir.c_str(), (DWORD)((lastDir.size() + 1) * 2));
+    RegSetValueExW(k, L"TourVersion", 0, REG_SZ, (const BYTE*)tourVersion.c_str(), (DWORD)((tourVersion.size() + 1) * 2));
     RegCloseKey(k);
 }
 

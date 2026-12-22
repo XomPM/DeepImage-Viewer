@@ -39,7 +39,7 @@ using Microsoft::WRL::ComPtr;
 namespace dv {
 
 constexpr const wchar_t* kAppName = L"DeepImage Viewer";
-constexpr const wchar_t* kVersion = L"1.0.14";
+constexpr const wchar_t* kVersion = L"1.0.15";
 constexpr const wchar_t* kRegKey = L"Software\\DMIND\\DeepImageViewer";
 
 inline float clampf(float v, float a, float b) { return v < a ? a : (v > b ? b : v); }
@@ -69,6 +69,7 @@ std::wstring fmtf(const wchar_t* fmt, ...);
 std::string toUtf8(const std::wstring& w);
 std::wstring fromUtf8(const std::string& s);
 std::wstring exeDir();
+bool writeFileBytes(const std::wstring& path, const std::vector<uint8_t>& data); // via a temporary file next to it
 bool readFileBytes(const std::wstring& path, std::vector<uint8_t>& out, uint64_t limit = 1ull << 31);
 
 enum class Kind { None, Image, Model };

@@ -37,7 +37,7 @@ void App::layout() {
     float sH = (S.filmstrip && mode != Mode::Empty && !fullscreen && !files.empty()) ? 92.f : 0.f;
     float side = 0;
     if (mode != Mode::Empty && !fullscreen) {
-        if (panel == EditPanel::Adjust || panel == EditPanel::Bg) side = 300;
+        if (panel == EditPanel::Adjust || ownsPixels()) side = 300;
         else if (S.infoPanel) side = 296;
     }
     // immersive "fill" mode: the picture takes the whole window; toolbar and filmstrip float over it on demand
@@ -108,6 +108,7 @@ void App::paint() {
     if (rw(rcSide) > 0) {
         if (panel == EditPanel::Adjust) drawAdjustPanel();
         else if (panel == EditPanel::Bg) drawBgPanel();
+        else if (panel == EditPanel::Heal) drawHealPanel();
         else drawInfoPanel();
     }
     drawFilmstrip();
@@ -369,6 +370,7 @@ void App::drawImageStage() {
     dc->SetTransform(D2D1::Matrix3x2F::Identity());
     if (panel == EditPanel::Crop) drawCropOverlay();
     drawBgOverlay();
+    drawHealOverlay();
     if (panel == EditPanel::None) { drawNotes(false, rcViewport); drawNoteCard(); }
     if (annot && markup.tool == Tool::Eraser && mouseInViewport && !U.overWidget(U.mx, U.my)) {
         float r = markup.ts().width / 2;
@@ -685,23 +687,24 @@ void App::drawToolbars() {
                 U.textButton(hid("crop.apply"), RW(r.left + 24 + sw + bw1, r.top + 8, bw2, 32), T("apply"), [this] { applyCrop(); }, true);
             }
             std::vector<TbItem> it = {
-                {TbItem::Btn, "crop", "edit.crop", [this] { beginCrop(); }, panel == EditPanel::Crop, panel != EditPanel::Bg, TL("edit.crop")},
-                {TbItem::Btn, "scaling", "edit.resize", [this] { openResize(); }, false, panel != EditPanel::Bg, TL("edit.resize")},
+                {TbItem::Btn, "crop", "edit.crop", [this] { beginCrop(); }, panel == EditPanel::Crop, !ownsPixels(), TL("edit.crop")},
+                {TbItem::Btn, "scaling", "edit.resize", [this] { openResize(); }, false, !ownsPixels(), TL("edit.resize")},
                 {TbItem::Btn, "wand-sparkles", "edit.bg", [this] { removeBackground(); }, bgBusy || panel == EditPanel::Bg, panel == EditPanel::None && !bgBusy, TL("edit.bg")},
+                {TbItem::Btn, "sparkles", "edit.heal", [this] { beginHeal(); }, panel == EditPanel::Heal, panel == EditPanel::None && !bgBusy, TL("edit.heal")},
                 {TbItem::Btn, "sliders-horizontal", "edit.adjust", [this] { panel == EditPanel::Adjust ? (void)(panel = EditPanel::None, adj = Adjust{}, fxActive = false) : beginAdjust(); requestPaint(); },
-                 panel == EditPanel::Adjust, panel != EditPanel::Bg, TL("edit.adjust")},
+                 panel == EditPanel::Adjust, !ownsPixels(), TL("edit.adjust")},
                 {TbItem::Sep},
                 {TbItem::Btn, "rotate-ccw", "rotate.left", [this] { view.rotate(-90); bakeOrientationIntoImage(); }, false, panel == EditPanel::None},
                 {TbItem::Btn, "rotate-cw", "rotate.right", [this] { view.rotate(90); bakeOrientationIntoImage(); }, false, panel == EditPanel::None},
                 {TbItem::Btn, "flip-h", "flip.h", [this] { view.flip(true); bakeOrientationIntoImage(); }, false, panel == EditPanel::None},
                 {TbItem::Btn, "flip-v", "flip.v", [this] { view.flip(false); bakeOrientationIntoImage(); }, false, panel == EditPanel::None},
                 {TbItem::Sep},
-                {TbItem::Btn, "undo-2", "edit.undo", [this] { undoEdit(); }, false, !editUndo.empty() && panel != EditPanel::Bg},
-                {TbItem::Btn, "download", "save", [this] { saveAs(); }, false, panel != EditPanel::Bg},
+                {TbItem::Btn, "undo-2", "edit.undo", [this] { undoEdit(); }, false, !editUndo.empty() && !ownsPixels()},
+                {TbItem::Btn, "download", "save", [this] { saveAs(); }, false, !ownsPixels()},
                 {TbItem::Primary, "check", nullptr, [this] { toggleEdit(0); }, false, true, T("done")},
             };
             // crop label is long in Korean: keep labels only on wide windows
-            if (rw(rcViewport) < 980) for (auto& i : it) if (i.type == TbItem::Btn) i.label = nullptr;
+            if (rw(rcViewport) < 1100) for (auto& i : it) if (i.type == TbItem::Btn) i.label = nullptr;
             toolbar(hid("tb.edit"), it, cx, top);
         } else {
             auto fitOn = [this](int m) { return S.fitMode == m && view.fitted; };
@@ -1154,8 +1157,8 @@ void App::drawModal() {
     G.fill(R(0, 0, G.W(), G.H()), rgba(0x08090C, P.dark ? .55f : .38f));
     auto& bg = U.add(hid("modal.bg"), R(0, 0, G.W(), G.H()));
     if (modal.kind == 1 || modal.kind == 2) bg.click = [this] { closeModal(); requestPaint(); };
-    float W = modal.kind == 4 ? 420.f : 470.f;
-    float H = modal.kind == 1 ? 650.f : modal.kind == 2 ? 540.f : modal.kind == 3 ? 300.f : 200.f;
+    float W = modal.kind == 4 ? 420.f : modal.kind == 5 ? 600.f : 470.f;
+    float H = modal.kind == 1 ? 650.f : modal.kind == 2 ? 540.f : modal.kind == 3 ? 300.f : modal.kind == 5 ? 490.f : 200.f;
     if (modal.kind == 4) {
         auto l = G.layout(modal.message, 13, 400, W - 40, 400, AL, true);
         DWRITE_TEXT_METRICS m{};
@@ -1168,11 +1171,12 @@ void App::drawModal() {
     G.stroke(c, P.line, 16, 1);
     U.add(hid("modal.card"), c);
     const wchar_t* title = modal.kind == 1 ? T("settings") : modal.kind == 2 ? T("about") : modal.kind == 3 ? TL("edit.resize") : modal.title.c_str();
-    G.text(title, RW(c.left + 22, c.top + 10, W - 80, 40), 15, P.text, 600);
+    if (modal.kind != 5) G.text(title, RW(c.left + 22, c.top + 10, W - 80, 40), 15, P.text, 600);
     if (modal.kind != 4)
         U.toolButton(hid("modal.x"), RW(c.right - 44, c.top + 12, 30, 30), "x", nullptr, [this] { closeModal(); requestPaint(); }, false, true, nullptr, 16);
     float x = c.left + 22, w = W - 44, y = c.top + 56;
 
+    if (modal.kind == 5) { drawTour(c); return; }
     if (modal.kind == 1) {
         auto group = [&](const char* k) { G.text(T(k), RW(x, y, w, 18), 10.5f, P.text3, 700); y += 24; };
         auto rowSeg = [&](const char* k, std::vector<std::wstring> items, std::vector<const char*> icons, int sel, std::function<void(int)> on, int n) {

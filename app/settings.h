@@ -28,6 +28,8 @@ struct Settings {
     WINDOWPLACEMENT placement{};
     bool hasPlacement = false;
     std::wstring lastDir;
+    std::wstring tourVersion; // version whose feature guide has been shown
+    bool usedBefore = false;  // settings of an earlier run exist (not saved)
     void load();
     void save() const;
 };

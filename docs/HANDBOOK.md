@@ -1,7 +1,7 @@
 # DeepImage Viewer — 개발 핸드북 (Claude 작업용)
 
 > 새 채팅에서 이 프로젝트를 이어받을 때 **가장 먼저 읽는 문서**. 사용자와 확정한 기능·디자인·빌드·배포 절차를 정리한다.
-> 마지막 갱신: 2026-11-26 · 현재 버전 **1.0.14**
+> 마지막 갱신: 2026-12-22 · 현재 버전 **1.0.15**(개발 중, 릴리스 전)
 
 ---
 
@@ -23,6 +23,7 @@
 | 바로 실행 사본 | `D:\DeepImage Viewer\Native\Portable-x64\DeepImage.exe` (+ `dvmodel.dll`, `fonts\`) |
 | 의존성 빌드 캐시 | `D:\DeepImage Viewer\Native\build-cache\deps-install.tar.xz.part00~02` (+ `.sha256`) — OCCT/Assimp 정적 라이브러리(x86_64, aarch64) |
 | 로고/아이콘 원본 | `D:\DeepImage Viewer\Logo\` (`DeepImage_icon.svg/.png/.ico`, `DMIND_logo_2D/3D.png/.jpg`) |
+| PC의 소스 사본 | `D:\DeepImage Viewer\Native\source-1.0.15` (저장소와 같은 내용). `Native\source`는 2026-10-31의 옛 사본 — **항상 GitHub가 최신** |
 | 옛 Electron 버전 | `D:\DeepImage Viewer\source`, `Program` (더 이상 사용 안 함) |
 
 ## 2. 아키텍처
@@ -53,6 +54,10 @@ C++20, Windows 전용 API. Linux에서 **llvm-mingw**로 x64·ARM64 교차 빌�
 | `app/notes.cpp` | 3D 노트(앵커 픽, 콜아웃, EDIT 자식 창 편집기, .dvnotes 저장) |
 | `app/json.h` | 미니 JSON 파서/quote/base64 (업데이트·노트 공용) |
 | `app/paste.cpp` | 클립보드 그림(Ctrl+V): 지금 그림에 넣기(markup `Tool::Image`) / 새 그림으로(사진\\DeepImage Viewer) |
+| `app/heal.*` | 마크 지우기 계산(별 찾기, 덮인 색 복원, PatchMatch 채우기). Windows API 없음 — `tests/healtest.cpp` |
+| `app/healpanel.cpp` | 마크 지우기 패널, 작업 스레드(`WM_APP_HEAL`), 브러시 |
+| `app/metastrip.*` | JPEG/PNG/WebP 숨은 정보 검사·무손실 제거. Windows API 없음 — `tests/metatest.cpp` |
+| `app/tour.cpp` | 기능 소개 화면(F1), 썸네일 끌어 내보내기(`dragOut`) |
 | `app/thumbs.cpp` | 썸네일 서비스(2스레드) + **디스크 캐시** |
 | `app/gfx.cpp` | D2D/DWrite/SVG 아이콘 (아이콘 root svg width/height = 요청 크기 — 아니면 24px로 그려지는 버그) |
 | `app/ui.cpp` | 위젯(toolButton, segmented, slider, swatch, toggle) — 휠은 맨 위 "휠 처리 영역"을 찾아 전달 |
@@ -100,6 +105,7 @@ C++20, Windows 전용 API. Linux에서 **llvm-mingw**로 x64·ARM64 교차 빌�
 | 0 / 1 | 전체 보기 / 1:1 | M | 색 보정 |
 | E | 표시 모드 | F | 형광펜 |
 | C | 자르기 | V | 비교 모드 |
+| J | 마크 지우기 | F1 | 기능 소개 |
 | Ctrl+R / Ctrl+Shift+R | 회전 | F11 | 전체 화면 |
 | Esc | 진행 중 작업(대화창·자르기·보정·표시·전체화면·비교) 취소, 없으면 **창 최소화** | T | 필름스트립 |
 
@@ -160,6 +166,21 @@ C++20, Windows 전용 API. Linux에서 **llvm-mingw**로 x64·ARM64 교차 빌�
   - 지금 그림에 넣기: 표시하기로 전환, `Markup::addImage`(Shape `Tool::Image`, `img` + 지연 `bmp`, a-b 사각형, 펜 표시 아래에 그림), 화면 1:1 크기·그림의 70% 이하, 선택된 상태(손 도구).
   - 크기 조절: `Markup::handleAt/beginResize/resizeTo/endResize`(DragKind::ResizeShape) — 사각형·원·모자이크·가리기·그림의 선택 모서리. 그림은 비율 유지(Shift = 자유), 나머지는 반대.
   - 새 그림으로: `guardUnsaved` → `사진\\DeepImage Viewer\\clipboard_YYYYMMDD-HHMMSS.png` 저장 → `startMarkup` + `openPath`.
+
+### 마크 지우기 (1.0.15)
+- J / 편집 툴바 "마크 지우기" → `EditPanel::Heal`. 열면 바로 `findStar`(작업 스레드) → 찾은 별을 빨갛게 칠해 두고 사용자가 확인 후 지움(잘못 찾아도 그림은 안 바뀜). Delete = 칠한 곳 지우기, 1~3 도구, [ ] 크기, Ctrl+Z, 완료/Enter = 남은 칠까지 지우고 적용, Esc = 취소.
+- 별 모양은 `|u|^p+|v|^p<1`, **p = 0.69**(사용자가 준 실제 마크에서 측정). 모양이 틀리면 흰 테두리가 남는다. 별 안쪽은 흰색 덮임을 역산(`uncover`)하고 나머지는 PatchMatch로 채움.
+- 합성 마크 116개 중 109개 찾음, 마크 없는 사진 30장 중 3장 오탐.
+- **범위: 눈에 보이는 마크와 파일 안 정보만.** 픽셀 속 워터마크(SynthID 등)는 다루지 않으며, 화면 글에서도 지운다고 말하지 않는다.
+
+### 숨은 정보 (1.0.15)
+- 저장 대화상자 콤보(id 103): 남기기 / 모두 제거. 편집 안 한 그림을 같은 형식으로 저장하면(JPEG는 품질 95 이상) 다시 인코딩하지 않고 `metaStrip`으로 정보만 뺌. ICC 프로필은 남김. 저장 뒤 다시 검사하고 뺀 종류를 토스트로 표시. TIFF 등은 정보 없이 다시 인코딩.
+
+### 썸네일 끌어 내보내기 (1.0.15)
+- 필름스트립 썸네일을 6 DIP 넘게 끌면 `dragOut` → `SHDoDragDrop`(셸 데이터 개체, 복사만). 압축 항목은 먼저 추출. 우리 창에 다시 놓는 것은 무시.
+
+### 기능 소개 (1.0.15)
+- `S.tourVersion`(레지스트리 `TourVersion`)이 `kVersion`과 다르면 시작할 때 한 번. 새 사용자는 기본 기능부터, 업데이트한 사용자는 "새로운 기능"부터. **`tour.cpp` pages()의 0번 쪽은 버전마다 새로 쓴다.**
 
 ### 정보 창
 - 버전 / 제작 **DMIND**(링크 → `https://www.godgok.com/3dmind/`) / 문의 메일 / **GitHub**(링크 → `https://github.com/XomPM/DeepImage-Viewer`). 링크는 강조색 + hover 밑줄 + 손 커서.
@@ -222,7 +243,7 @@ python3 package.py fonts        # → dist/
 
 1. 버전 문자열: `app/common.h kVersion`, `CMakeLists.txt project VERSION`, `package.py VERSION`, `app/resource.rc`·`setup/setup.rc`(FILEVERSION a,b,c,0 + 문자열 2곳), `licenses/LICENSES.txt`·`NOTICE-head.txt` 첫 줄, `README.md` 파일 이름.
 2. x64·arm64 빌드 → `package.py` → 버전 문자열(UTF-16) 포함 확인.
-3. `RELEASE_NOTES.md` 작성(한국어, 사용자 관점).
+3. `RELEASE_NOTES.md` 작성(한국어, 사용자 관점). `app/tour.cpp`의 "새로운 기능" 쪽도 이번 버전 내용으로 바꾼다.
 4. 저장소 갱신 후 `git push origin main` (커밋 메시지 끝에 Co-Authored-By/Claude-Session 줄).
 5. `D:\DeepImage Viewer\Release-<ver>\`에 파일 4개 + `DeepImage-Thumbnail-Help.zip` + 노트 + `release.cmd`(gh CLI: 없으면 winget 설치 → `gh auth login --web` → 릴리스가 있으면 `upload --clobber`, 없으면 `release create --target main --latest`) 커밋. CRLF + UTF-8 + `chcp 65001`, 괄호 블록 안에서 `%PATH%` 확장 금지.
 6. 사용자에게 `release.cmd` 더블클릭 안내 → 이후 `https://api.github.com/repos/XomPM/deepimage-viewer/releases`로 자산 확인.
@@ -276,3 +297,4 @@ python3 package.py fonts        # → dist/
 - **1.0.12** (2026-11-28): 3D 화면 캡처(모델 옆 저장 → 새 창 표시 모드, 크기·배경·오버레이 옵션, 복사/다른 이름), 3D 노트(면·엣지·꼭짓점 화살표 + 글·사진, 회전해도 정면 유지, 가려지면 흐리게, .dvnotes 저장). Wine에서 확인.
 - **1.0.13** (2026-11-28): 이미지 보기 노트(화살표+글·사진, 저장·복사에 포함). GitHub 최신 릴리스는 아직 v1.0.10(1.0.11~1.0.13 release.cmd 미실행).
 - **1.0.14** (2026-11-28): 표시하기에 노트 도구 통합, 노트 글자·상자 크기(이미지·3D), Ctrl+V 붙여넣기(지금 그림에 넣기: 옮기기·모서리 크기 조절 / 새 그림으로), 박스 도형 모서리 크기 조절. Wine에서 확인. Store: 2026-11-28 Submission 8로 1.0.14 제출(인증 중) — 스크린샷 4장 교체(notes3d·measure3d·markup·compare, ko/en). 스크린샷 업로드는 `.clear-upload-card` 안 input에 **한 장씩**(multiple 아님, 사이 14초 대기), 기존 것은 카드 오른쪽 위 휴지통 클릭. README 스크린샷도 `docs/screenshots/`의 같은 4장.
+- **1.0.15** (2026-12-22): 마크 지우기(J), 숨은 정보 없이 저장, 썸네일 끌어 내보내기, 기능 소개(F1, 설치·업데이트 뒤 한 번). Wine에서 확인, 실제 PC(브라우저로 끌기, 아이콘 표시) 확인 필요.

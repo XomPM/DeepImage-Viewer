@@ -3,6 +3,7 @@
 #pragma once
 #include "common.h"
 #include "bgedit.h"
+#include "heal.h"
 #include "update.h"
 #include "edit.h"
 #include "gfx.h"
@@ -16,7 +17,7 @@
 
 namespace dv {
 
-enum : UINT { WM_APP_IMAGE = WM_APP + 1, WM_APP_MODEL, WM_APP_THUMB, WM_APP_PRELOAD, WM_APP_IMAGE_R, WM_APP_MODEL_R, WM_APP_BG, WM_APP_BG_PROGRESS, WM_APP_BG_STAGE, WM_APP_UPD };
+enum : UINT { WM_APP_IMAGE = WM_APP + 1, WM_APP_MODEL, WM_APP_THUMB, WM_APP_PRELOAD, WM_APP_IMAGE_R, WM_APP_MODEL_R, WM_APP_BG, WM_APP_BG_PROGRESS, WM_APP_BG_STAGE, WM_APP_UPD, WM_APP_HEAL };
 
 struct FileEntry {
     std::wstring path, name, ext;
@@ -26,14 +27,14 @@ struct FileEntry {
 };
 
 enum class Mode { Empty, Image, Model };
-enum class EditPanel { None, Crop, Adjust, Bg };
-enum class DragKind { None, Pan, Draw, Orbit, PanModel, Crop, MoveShape, ResizeShape, BgBrush, BgArea };
+enum class EditPanel { None, Crop, Adjust, Bg, Heal };
+enum class DragKind { None, Pan, Draw, Orbit, PanModel, Crop, MoveShape, ResizeShape, BgBrush, BgArea, HealBrush };
 
 struct Toast { std::wstring text; bool error; DWORD t0; };
 
 struct ModalButton { std::wstring label; Action action; bool primary = false; bool danger = false; };
 struct Modal {
-    int kind = 0;                 // 0 none, 1 settings, 2 about, 3 resize, 4 confirm
+    int kind = 0;                 // 0 none, 1 settings, 2 about, 3 resize, 4 confirm, 5 feature guide
     std::wstring title, message;
     std::vector<ModalButton> buttons;
 };
@@ -222,6 +223,41 @@ public:
     void drawBgOverlay();
     bool bgCheckerboard() const { return bgCutout || (panel == EditPanel::Bg && bge.p.bgMode == 0 && !bge.showMask); }
     void drawBgBusy();
+    bool ownsPixels() const { return panel == EditPanel::Bg || panel == EditPanel::Heal; } // the panel shows its own preview
+
+    // mark removal (EditPanel::Heal, healpanel.cpp); the brush size is shared with the background panel
+    struct HealResult;
+    HealEdit heal;
+    int healTool = 1;      // 0 pan, 1 paint, 2 unpaint
+    int healBusy = 0;      // 1 looking for a mark, 2 filling: the pixels stay as they are meanwhile
+    int healThen = 0;
+    uint64_t healGen = 0;
+    std::shared_ptr<std::atomic<bool>> healCancel;
+    D2D1_POINT_2F healLast{};
+    HealRect healStrokeRect;
+    void beginHeal();
+    void healFind();
+    void healRun(int then);
+    void onHealResult(HealResult* r);
+    void healShow(const HealRect& r);
+    void healUndo();
+    void applyHeal();
+    void closeHeal(bool restore);
+    void drawHealPanel();
+    void drawHealOverlay();
+
+    // feature guide (tour.cpp)
+    std::vector<int> tourOrder;
+    int tourPage = 0;
+    void openTour(bool whatsNew);
+    void tourOnStart();
+    void tourGo(int d);
+    void drawTour(const D2D1_RECT_F& card);
+
+    // a thumbnail dragged into another program
+    int stripPress = -1;       // thumbnail under the pressed left button
+    bool draggingOut = false;
+    void dragOut(int k);
     void pickMeasure(float x, float y, bool commit);
     void drawMeasure();
     std::wstring lengthText(float v) const;
@@ -361,6 +397,7 @@ public:
     void setTool(Tool t);
     void saveAs();
     void copyImage();
+    bool untouched(); // what is on screen is exactly the file
     void open3dPrint();
     void saveScreenshot();
     bool notesInOutput = true; // saving over the picture itself keeps notes as notes (no double copy)
