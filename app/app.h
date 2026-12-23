@@ -283,6 +283,7 @@ public:
     uint32_t selGeoVer = 0;
     ID2D1Geometry* selPath();
     void resetSelection();
+    SelOp selKeyOp() const;
     void selDown(float x, float y);
     void selMove(float x, float y);
     void selUp(float x, float y);

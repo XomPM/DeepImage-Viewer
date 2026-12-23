@@ -75,7 +75,7 @@ private:
     std::vector<Region> regions_, building_;
     uint64_t hot_ = 0, active_ = 0;
     DWORD hoverSince_ = 0;
-    bool tipShown_ = false;
+    bool tipShown_ = false, tipOff_ = false;
 };
 
 extern UI U;

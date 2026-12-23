@@ -531,7 +531,7 @@ void App::onMouseDown(float x, float y, int button, WPARAM keys) {
     menuPress = false;
     if (button == 0 && !modal.kind)
         for (auto& [k, r] : stripHits) if (inside(rcStrip, x, y) && inside(r, x, y)) stripPress = k;
-    if (railMenu >= 0 && !modal.kind && !inside(rcRailMenu, x, y) && !inside(rcRail, x, y)) { railMenu = -1; requestPaint(); return; }
+    if (railMenu >= 0 && !modal.kind && !inside(rcRailMenu, x, y) && !inside(rcRail, x, y)) { railMenu = -1; requestPaint(); } // the click still does its work
     if (button == 0 && U.mouseDown(x, y)) { requestPaint(); return; }
     if (modal.kind) return;
     if (editMode && button == 1 && !pixelsBusy())
@@ -634,7 +634,7 @@ void App::onMouseMove(float x, float y, WPARAM keys) {
         else if (std::hypot(x - downX, y - downY) > 6) { const int k = stripPress; stripPress = -1; dragOut(k); return; }
     }
     bool redraw = U.mouseMove(x, y);
-    if (redraw) { SetTimer(hwnd, 2, 460, nullptr); }
+    if (redraw) { SetTimer(hwnd, 2, 300, nullptr); }
     bool inVp = inside(rcViewport, x, y);
     if (inVp != mouseInViewport) { mouseInViewport = inVp; redraw = true; }
     if (drag == DragKind::None) pokeChrome(x, y);
@@ -820,10 +820,12 @@ bool App::onKey(UINT vk, bool down) {
     const bool ctrl = GetKeyState(VK_CONTROL) < 0, shift = GetKeyState(VK_SHIFT) < 0, alt = GetKeyState(VK_MENU) < 0;
     if (!down) {
         if (vk == VK_SPACE && spaceDown) { spaceDown = false; return true; }
+        if (editMode && vk == VK_CONTROL) requestPaint();
         return editMode && vk == VK_MENU; // Alt is "take away" for the selection tools, not the window menu
     }
     if (alt && vk == VK_F4) return false;
     if (editMode && vk == VK_MENU) return true;
+    if (editMode && vk == VK_CONTROL) requestPaint(); // the selection brush shows that it takes away
     if (modal.kind) {
         if (vk == VK_ESCAPE) { closeModal(); requestPaint(); return true; }
         if (modal.kind == 3) {

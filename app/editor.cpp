@@ -200,8 +200,10 @@ void App::drawRail() {
         const Tool t = groupTool[g];
         const bool on = m && markup.tool == t;
         return Cell{g, toolIcon(t), toolTip(t), [this, g, t, on] {
-            if (on) { railMenu = railMenu == g ? -1 : g; requestPaint(); } // the tool in use: show its siblings
-            else setTool(t);
+            const bool open = railMenu != g; // one click picks the tool used last and lists its siblings
+            if (!on) setTool(t);
+            railMenu = open ? g : -1;
+            requestPaint();
         }, on};
     };
     const Cell sep{-2, nullptr, nullptr, nullptr, false};
@@ -255,7 +257,7 @@ void App::drawRail() {
         }
         const D2D1_RECT_F b = RW(r.left + 5 + col * cw, y + 1, cw, ch - 2);
         const bool turnOnly = c.group == 5 && panel != EditPanel::None;
-        U.toolButton(hid("rail", i), b, c.icon, railMenu < 0 ? c.tip : nullptr, c.act, c.on, enabled && !turnOnly, nullptr, ch < 34 ? 16.f : 18.f);
+        U.toolButton(hid("rail", i), b, c.icon, railMenu >= 0 && b.bottom > rcRailMenu.top && b.top < rcRailMenu.bottom ? nullptr : c.tip, c.act, c.on, enabled && !turnOnly, nullptr, ch < 34 ? 16.f : 18.f);
         if (c.group >= 0) {
             // corner mark: there is more behind this button
             const float x = b.right - 5, yy = b.bottom - 5;
@@ -449,13 +451,17 @@ void App::commitPixels(ComPtr<IWICBitmap> out) {
 }
 
 // ------------------------------------------------------------------ making a selection
+// Ctrl (or Alt) takes away and Shift adds, whatever is chosen above
+SelOp App::selKeyOp() const {
+    return GetKeyState(VK_CONTROL) < 0 || GetKeyState(VK_MENU) < 0 ? SelOp::Subtract : GetKeyState(VK_SHIFT) < 0 ? SelOp::Add : selOp;
+}
+
 void App::selDown(float x, float y) {
     if (doc.img.frames.empty()) return;
     const auto p = view.toImage(x, y);
     selBase = sel;
     if (selBase.W != (int)doc.W() || selBase.H != (int)doc.H()) { selBase.clear(); selBase.W = (int)doc.W(); selBase.H = (int)doc.H(); }
-    // Shift adds and Alt takes away, whatever is chosen above
-    selDragOp = GetKeyState(VK_SHIFT) < 0 ? SelOp::Add : GetKeyState(VK_MENU) < 0 ? SelOp::Subtract : selOp;
+    selDragOp = selKeyOp();
     selA = selB = p;
     lasso.assign(1, {p.x, p.y});
     if (markup.tool == Tool::Wand) {
@@ -603,7 +609,9 @@ void App::drawSelection() {
     if (moving && GetForegroundWindow() == hwnd) SetTimer(hwnd, 9, 90, nullptr);
     if (marking() && !jobBusy && (t == Tool::SelBrush || t == Tool::QuickSel) && mouseInViewport && !U.overWidget(U.mx, U.my)) {
         G.circle(U.mx, U.my, selBrush / 2 + 1, rgba(0, .55f), false, 1.5f);
-        G.circle(U.mx, U.my, selBrush / 2, rgba(0xFFFFFF), false, 1.5f);
+        const bool less = (drag == DragKind::Select ? selDragOp : selKeyOp()) == SelOp::Subtract;
+        G.circle(U.mx, U.my, selBrush / 2, less ? rgba(0xFF453A) : rgba(0xFFFFFF), false, 1.5f);
+        if (less) G.line(U.mx - 4, U.my, U.mx + 4, U.my, rgba(0xFFFFFF, .9f), 1.25f);
     }
 }
 

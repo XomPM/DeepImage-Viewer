@@ -17,7 +17,7 @@ struct TourPage { Str title, sub; std::vector<TourItem> items; };
 const std::vector<TourPage>& pages() {
     static const std::vector<TourPage> p = {
         {{L"새로운 기능", L"What's new"}, {L"이번 버전에 추가된 기능입니다", L"Added in this version"}, {
-            {"pen-line", {L"편집 하나로", L"One editor"}, {L"표시와 편집을 합쳤습니다. 모든 도구가 왼쪽 세로 막대에 있고, 모서리 표시가 있는 버튼은 다시 누르면 목록이 나옵니다.", L"Markup and editing are one. All tools sit in the left column; press a button with a corner mark again for its list."}, L"E"},
+            {"pen-line", {L"편집 하나로", L"One editor"}, {L"표시와 편집을 합쳤습니다. 모든 도구가 왼쪽 세로 막대에 있고, 모서리 표시가 있는 버튼을 누르면 비슷한 도구가 펼쳐집니다.", L"Markup and editing are one. All tools sit in the left column; a button with a corner mark lists similar tools."}, L"E"},
             {"square-dashed", {L"선택 영역", L"Selections"}, {L"사각형·원, 올가미·브러시, 빠른 선택·마술봉·개체 선택으로 고른 곳만 채우고, 지우고, 옮기고, 보정합니다.", L"Pick an area by shape, lasso, brush, colour or object, then fill, erase, move or adjust just that."}, L"S Q W"},
             {"sparkles", {L"AI로 수정", L"Edit with AI"}, {L"고른 곳을 글로 설명해 바꿉니다. 본인의 구글 AI API 키가 필요하고 요금은 구글이 청구합니다.", L"Describe a change to the selected area. Needs your own Google AI API key; Google charges for it."}, L"G"},
             {"bandage", {L"마크 · 숨은 정보 지우기", L"Remove marks and hidden data"}, {L"별 모양 AI 마크를 찾아 지우고, 저장 창에서 EXIF·AI 프롬프트 같은 정보를 뺍니다.", L"Finds and removes the star-shaped AI mark; the save dialog can leave out EXIF, AI prompts and more."}, L"J"},

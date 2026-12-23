@@ -349,7 +349,7 @@ const std::unordered_map<std::string, Entry>& table() {
         {"sel.wand", {L"마술봉 (W)", L"Magic wand (W)"}},
         {"sel.new", {L"새 선택", L"New selection"}},
         {"sel.add", {L"선택에 추가 (Shift)", L"Add to selection (Shift)"}},
-        {"sel.sub", {L"선택에서 빼기 (Alt)", L"Subtract from selection (Alt)"}},
+        {"sel.sub", {L"선택에서 빼기 (Ctrl)", L"Subtract from selection (Ctrl)"}},
         {"sel.tol", {L"허용치", L"Tolerance"}},
         {"sel.contig", {L"이어진 곳만 선택", L"Connected area only"}},
         {"sel.feather", {L"가장자리 흐림", L"Feather"}},

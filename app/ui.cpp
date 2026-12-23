@@ -58,7 +58,7 @@ bool UI::mouseMove(float x, float y) {
     if (h != hot_) {
         hot_ = h;
         hoverSince_ = GetTickCount();
-        tipShown_ = false;
+        tipShown_ = tipOff_ = false;
         return true;
     }
     return false;
@@ -69,7 +69,8 @@ bool UI::mouseDown(float x, float y) {
     leftDown = true;
     auto r = hitTest(x, y);
     if (!r) return modalLayer > 0;
-    tipShown_ = true; // hide tooltip while pressing
+    tipShown_ = false; // no tooltip after a click until the pointer comes back
+    tipOff_ = true;
     if (!r->enabled) return true;
     active_ = r->id;
     if (r->drag) r->drag(x, y, true);
@@ -100,8 +101,8 @@ bool UI::wheel(float x, float y, float delta) {
 }
 
 bool UI::tooltipDue() {
-    if (!hot_ || tipShown_ || leftDown) return false;
-    if (GetTickCount() - hoverSince_ < 450) return false;
+    if (!hot_ || tipShown_ || tipOff_ || leftDown) return false;
+    if (GetTickCount() - hoverSince_ < 280) return false;
     tipShown_ = true;
     return true;
 }
