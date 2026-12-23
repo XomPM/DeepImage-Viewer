@@ -32,6 +32,7 @@ public:
     // frame lifecycle
     void begin();
     void end();
+    D2D1_RECT_F editRect{}; // where an edit control lies over the window; tooltips keep off it
     void drawTooltip();
 
     // input (called by window procedure)

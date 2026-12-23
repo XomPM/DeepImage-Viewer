@@ -125,7 +125,9 @@ void UI::drawTooltip() {
         x = r->rect.right + 10;
         y = (r->rect.top + r->rect.bottom) / 2 - h / 2;
     }
-    if (y + h > G.H() - 6) y = r->rect.top - h - 8;
+    const D2D1_RECT_F& f = editRect;
+    const bool overField = y < f.bottom && y + h > f.top && x < f.right && x + w > f.left; // an edit control would cover it
+    if (y + h > G.H() - 6 || overField) y = r->rect.top - h - 8;
     x = clampf(x, 6, G.W() - w - 6);
     D2D1_RECT_F box = RW(x, y, w, h);
     G.shadow(box, 7, 0.8f);

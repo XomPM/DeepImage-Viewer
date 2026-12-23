@@ -294,6 +294,10 @@ python3 package.py fonts        # → dist/
 - 앱 동작: `packagedAumid()`가 비어 있지 않으면 Store 실행 → AppUserModelID 덮어쓰지 않음, 기본 앱 설정은 `registeredAUMID=` 사용. Store 앱은 다른 앱 ProgID를 못 바꾸므로 썸네일 충돌 회피는 GitHub 설치판만.
 - 문서: `store/STORE-GUIDE.md`(등록 순서), `store/STORE-LISTING.md`(설명·검색어·runFullTrust 사유), `docs/PRIVACY.md`(개인정보 처리방침 URL).
 
+### Store 정책: 생성형 AI (1.0.15부터, 정책 7.20 11.16·10.5)
+- "AI로 수정"이 있으므로 ① 목록 설명에 생성형 AI 사용을 밝히고 ② 제출할 때 Partner Center에 표시하고 ③ 앱 안에 신고 방법(AI 창의 깃발 버튼 → 메일, `reportAi`)을 둔다. 셋 다 빼지 말 것.
+- 그림·글·API 키가 어디로 가는지 바뀌면 `docs/PRIVACY.md`를 먼저 고친다. Store가 `main`의 이 파일을 가리키므로 **제출 전에 main에 병합**돼 있어야 한다.
+
 ### Partner Center 실제 등록 (2026-11-01)
 - 제품은 반드시 **"MSIX 또는 PWA 앱"**(EXE/MSI 앱은 서명된 설치 파일 URL이 필요해 불가). Store ID `9NGVFW0BKS97`, Name `0B0E4BB4.DeepImageViewer`, Publisher `CN=491EF4DE-ED2A-4D71-9E7B-7DF6D46E9373`, PublisherDisplayName `디마인드`, PFN `0B0E4BB4.DeepImageViewer_qkmcfd0fett58` → `store/identity.json`.
 - 에셋은 **정확한 파일 이름**(Assets\StoreLogo.png 등)만 넣는다. scale-/targetsize- 변형만 있으면 "이미지를 찾을 수 없음" 오류(resources.pri 없음).

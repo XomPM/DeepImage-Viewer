@@ -168,6 +168,22 @@ void App::saveAiKey() {
     toast(T(ok ? "ai.key.saved" : "save.failed"), !ok);
 }
 
+// a mail to the developer about an answer that should not have been made (Store policy 11.16)
+void App::reportAi() {
+    std::wstring url = L"mailto:dmind114@gmail.com?subject=";
+    auto add = [&url](const wchar_t* text) {
+        for (unsigned char c : toUtf8(text)) {
+            wchar_t b[4];
+            swprintf(b, 4, L"%%%02X", c);
+            url += b;
+        }
+    };
+    add(T("ai.report.subject"));
+    url += L"&body=";
+    add(T("ai.report.body"));
+    if ((INT_PTR)ShellExecuteW(hwnd, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL) <= 32) toast(T("ai.report.fail"), true);
+}
+
 void App::runAi(bool again) {
     if (!aiOpen || pixelsBusy() || panel != EditPanel::None || modal.kind || !doc.loaded()) return;
     SetFocus(hwnd); // finishes a Korean syllable that is still being typed
@@ -216,6 +232,7 @@ void App::runAi(bool again) {
 }
 
 void App::drawAiCard() {
+    U.editRect = {};
     if (!aiOpen) return;
     if (!editMode || panel != EditPanel::None) { aiField.hide(); return; }
     const float lo = std::max(rcRail.right + 10, rcViewport.left + 10), hi = rcViewport.right - 14;
@@ -229,8 +246,9 @@ void App::drawAiCard() {
     G.icon("sparkles", x + 8, r.top + 27, 17, P.text2);
     const std::vector<std::wstring> q = {T("ai.fast"), T("ai.pro")};
     const float sw = U.segmentedWidth(q);
-    G.textEllipsis(T(sel.any() ? "ai.title.sel" : "ai.title.all"), RW(x + 24, r.top + 10, iw - 24 - sw - 80, 34), 13.5f, P.text, 600);
-    U.segmented(hid("ai.model"), RW(r.right - 18 - 68 - sw - 6, r.top + 11, sw, 32), q, S.aiPro, [this](int i) { S.aiPro = i == 1; S.save(); requestPaint(); });
+    G.textEllipsis(T(sel.any() ? "ai.title.sel" : "ai.title.all"), RW(x + 24, r.top + 10, iw - 24 - sw - 114, 34), 13.5f, P.text, 600);
+    U.segmented(hid("ai.model"), RW(r.right - 18 - 102 - sw - 6, r.top + 11, sw, 32), q, S.aiPro, [this](int i) { S.aiPro = i == 1; S.save(); requestPaint(); });
+    U.toolButton(hid("ai.report"), RW(r.right - 18 - 100, r.top + 11, 32, 32), "flag", "ai.report.tip", [this] { reportAi(); }, false, true, nullptr, 16);
     U.toolButton(hid("ai.key"), RW(r.right - 18 - 66, r.top + 11, 32, 32), "key-round", "ai.key.tip", [this] { openAiKey(); }, false, !jobBusy, nullptr, 16);
     U.toolButton(hid("ai.x"), RW(r.right - 18 - 30, r.top + 11, 32, 32), "x", nullptr, [this] { closeAi(); }, false, true, nullptr, 16);
     const bool busy = jobBusy == 2, retry = !busy && aiFresh();
@@ -240,7 +258,10 @@ void App::drawAiCard() {
     G.fill(f, P.surface2, 10);
     G.stroke(f, busy ? P.line2 : P.accent, 10, busy ? 1.f : 1.5f);
     if (modal.kind) aiField.hide();
-    else aiField.place(R(f.left + 12, f.top + 11, f.right - 12, f.bottom - 9));
+    else {
+        U.editRect = R(f.left + 12, f.top + 11, f.right - 12, f.bottom - 9);
+        aiField.place(U.editRect);
+    }
     if (retry) U.textButton(hid("ai.again"), RW(f.right + 8, f.top + 3, rwid, 36), T("ai.again"), [this] { runAi(true); });
     U.textButton(hid("ai.go"), RW(r.right - 18 - bw, f.top + 3, bw, 36), busy ? T("cancel") : T("ai.go"), [this] {
         if (jobBusy == 2) { cancelJob(); requestPaint(); }

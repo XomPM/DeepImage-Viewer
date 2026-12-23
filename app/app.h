@@ -319,6 +319,7 @@ public:
     void openAi();
     void closeAi();
     void runAi(bool again);
+    void reportAi();
     void openAiKey();
     void saveAiKey();
     void drawAiCard();
