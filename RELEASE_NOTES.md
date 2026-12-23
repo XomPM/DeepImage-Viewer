@@ -85,7 +85,7 @@
 - 캡처할 때 노트도 함께 그려집니다.
 
 ### 설치 파일
-- **DeepImage-Viewer-1.0.14-Setup-x64.exe**: 일반 Windows PC (Intel / AMD)
-- **DeepImage-Viewer-1.0.14-Setup-arm64.exe**: ARM 기반 Windows PC (Snapdragon 등)
+- **DeepImage-Viewer-1.0.15-Setup-x64.exe**: 일반 Windows PC (Intel / AMD)
+- **DeepImage-Viewer-1.0.15-Setup-arm64.exe**: ARM 기반 Windows PC (Snapdragon 등)
 - **Portable zip**: 설치 없이 실행 (탐색기 썸네일 미포함)
 - **DeepImage-Thumbnail-Help.zip**: 탐색기 썸네일 문제 해결 안내서 + 진단 도구
