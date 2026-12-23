@@ -1,7 +1,7 @@
 # DeepImage Viewer — 개발 핸드북 (Claude 작업용)
 
 > 새 채팅에서 이 프로젝트를 이어받을 때 **가장 먼저 읽는 문서**. 사용자와 확정한 기능·디자인·빌드·배포 절차를 정리한다.
-> 마지막 갱신: 2026-11-26 · 현재 버전 **1.0.14**
+> 마지막 갱신: 2026-12-22 · 현재 버전 **1.0.15**(개발 중, 릴리스 전)
 
 ---
 
@@ -23,6 +23,7 @@
 | 바로 실행 사본 | `D:\DeepImage Viewer\Native\Portable-x64\DeepImage.exe` (+ `dvmodel.dll`, `fonts\`) |
 | 의존성 빌드 캐시 | `D:\DeepImage Viewer\Native\build-cache\deps-install.tar.xz.part00~02` (+ `.sha256`) — OCCT/Assimp 정적 라이브러리(x86_64, aarch64) |
 | 로고/아이콘 원본 | `D:\DeepImage Viewer\Logo\` (`DeepImage_icon.svg/.png/.ico`, `DMIND_logo_2D/3D.png/.jpg`) |
+| PC의 소스 사본 | `D:\DeepImage Viewer\Native\source-1.0.15` (저장소와 같은 내용). `Native\source`는 2026-10-31의 옛 사본 — **항상 GitHub가 최신** |
 | 옛 Electron 버전 | `D:\DeepImage Viewer\source`, `Program` (더 이상 사용 안 함) |
 
 ## 2. 아키텍처
@@ -53,6 +54,16 @@ C++20, Windows 전용 API. Linux에서 **llvm-mingw**로 x64·ARM64 교차 빌�
 | `app/notes.cpp` | 3D 노트(앵커 픽, 콜아웃, EDIT 자식 창 편집기, .dvnotes 저장) |
 | `app/json.h` | 미니 JSON 파서/quote/base64 (업데이트·노트 공용) |
 | `app/paste.cpp` | 클립보드 그림(Ctrl+V): 지금 그림에 넣기(markup `Tool::Image`) / 새 그림으로(사진\\DeepImage Viewer) |
+| `app/heal.*` | 마크 지우기 계산(별 찾기, 덮인 색 복원, PatchMatch 채우기). Windows API 없음 — `tests/healtest.cpp` |
+| `app/healpanel.cpp` | 마크 지우기 패널, 작업 스레드(`WM_APP_HEAL`), 브러시 |
+| `app/metastrip.*` | JPEG/PNG/WebP 숨은 정보 검사·무손실 제거. Windows API 없음 — `tests/metatest.cpp` |
+| `app/tour.cpp` | 기능 소개 화면(F1), 썸네일 끌어 내보내기(`dragOut`) |
+| `app/editor.cpp` | 편집 모드(1.0.15): 세로 도구 막대·묶음 목록, 도구 설정 막대, 합쳐진 실행 취소, 선택 영역 만들기·그리기·작업 |
+| `app/select.*` | 선택 마스크 계산(사각형·원·다각형·마술봉·빠른 선택·흐림·윤곽선). Windows API 없음 → `tests/selecttest.cpp` |
+| `app/aiimage.*` | AI에 보낼 틀 자르기, 답을 다시 합치기(색 틀어짐 보정). Windows API 없음, 같은 테스트 |
+| `app/genai.*` | Gemini API 호출(WinHTTP), API 키 저장(DPAPI, 레지스트리 `GoogleAiKey`) |
+| `app/aipanel.cpp` | AI로 수정 카드, API 키 창, `TextField`(EDIT 자식 창) |
+| `app/fileops.cpp` | 휴지통으로 보내기, 이름 바꾸기, 오른쪽 클릭 메뉴, 파일 복사 |
 | `app/thumbs.cpp` | 썸네일 서비스(2스레드) + **디스크 캐시** |
 | `app/gfx.cpp` | D2D/DWrite/SVG 아이콘 (아이콘 root svg width/height = 요청 크기 — 아니면 24px로 그려지는 버그) |
 | `app/ui.cpp` | 위젯(toolButton, segmented, slider, swatch, toggle) — 휠은 맨 위 "휠 처리 영역"을 찾아 전달 |
@@ -74,15 +85,36 @@ C++20, Windows 전용 API. Linux에서 **llvm-mingw**로 x64·ARM64 교차 빌�
 - 하단 필름스트립: 현재 이미지를 항상 가운데(시간 기반 부드러운 이동), 썸네일 위에서 휠 → 좌우 스크롤.
 
 ### 이미지 보기
-- 툴바: 축소 · 배율 · 확대 | **전체 보기 · 화면 꽉 차게 · 폭 맞춤 · 높이 맞춤 · 1:1** | 회전·반전 | **비교** · 표시 · 편집 | 저장 · 정보 · 전체화면.
+- 툴바: 축소 · 배율 · 확대 | **전체 보기 · 화면 꽉 차게 · 폭 맞춤 · 높이 맞춤 · 1:1** | 회전·반전 | **비교** · 편집 | 저장 · 정보 · 전체화면.
 - 맞춤 모드는 설정에 저장(`FitMode`)되어 다음 이미지에도 유지.
   - "전체 보기"(0) = 툴바 아래 영역에 잘리지 않게, **100% 넘게 키우지 않음**.
-  - "화면 꽉 차게"(1) = **몰입 보기**(1.0.3, 사용자 선택): 툴바·필름스트립 숨기고 창 전체(제목줄 아래)에 잘림 없이 최대(작은 이미지 확대). 마우스가 위 84px / 필름스트립 근처로 가면 나타나고 3초 뒤 페이드아웃. 표시·편집·비교·전체화면 중엔 몰입 아님(`App::immersive()`). 예전 "잘리는(cover)" 방식은 사용자가 거부함.
+  - "화면 꽉 차게"(1) = **몰입 보기**(1.0.3, 사용자 선택): 툴바·필름스트립 숨기고 창 전체(제목줄 아래)에 잘림 없이 최대(작은 이미지 확대). 마우스가 위 84px / 필름스트립 근처로 가면 나타나고 3초 뒤 페이드아웃. 편집·비교·전체화면 중엔 몰입 아님(`App::immersive()`). 예전 "잘리는(cover)" 방식은 사용자가 거부함.
 - 좌우 여백 없음(padL/R=0, 1.0.3). 좌우 이동 화살표는 가장자리 120px 안으로 오면 표시, 3초 뒤 페이드아웃(`Reveal navRv/barRv/stripRv`, 타이머 3, `pokeChrome`).
 - 왼쪽 아래 "해상도·크기·배율" 표시는 **이미지 보기에서 없음**(3D 보기에서만 표시).
 - **비교 모드(V)**: 현재 + 다음 이미지를 좌우로, 줌·이동 동기화, ←/→ 2장씩 이동. 각 화면 아래 파일명 + 색 가로바. 왼쪽 = 연한 파랑 `#5AB4FF`, 오른쪽 = 빨강 `#FF453A`; 필름스트립 테두리도 같은 색 + L/R 표시. 썸네일 왼쪽 클릭 → 왼쪽, 오른쪽 클릭 → 오른쪽.
 
-### 표시(마크업)
+### 편집 모드 (1.0.15, 표시와 편집을 합침 — 사용자 요청)
+- 모드는 `editMode` 하나. 그리기·선택 도구가 쓰이는 상태 = `marking()`(= 패널 없음). 도구는 전부 왼쪽 **세로 한 줄**(`drawRail`), 낮은 창에서만 두 줄. 위쪽 막대에는 지금 도구의 설정 + 실행 취소·다시 실행 + 복사·저장 + 완료(`drawEditBar`, 좁으면 슬라이더 이름 생략).
+- 묶음(`groupTools`): 사각형/원 선택(S), 올가미/선택 브러시(Q), 개체/빠른 선택/마술봉(W), 도형, 가리기, 회전·뒤집기. **한 번 클릭 = 마지막 도구 선택 + 목록 펼침**(사용자 요청), 바깥을 누르면 닫히고 그 클릭은 그대로 동작. 올려 놓으면 0.3초 뒤 툴팁, 클릭한 뒤에는 다시 올려 놓을 때까지 안 나옴. 같은 키를 또 누르면 다음 도구.
+- 실행 취소: `EditSnapshot` = 그림 + 표시(자체 undo 포함) + 선택. `pushEdit()`가 표시 undo를 비우므로 표시 → 픽셀 순서가 지켜진다. 다시 실행은 새 표시가 생기면(`markup.rev`) 끝난다.
+- 그림을 넘겨도 편집 모드는 유지, 선택은 해제. 들어오면 손 도구부터.
+- `pixelsBusy()`(패널·작업·배경 제거 중)일 때는 픽셀을 바꾸는 명령을 막는다. 새 기능도 이 검사를 쓸 것.
+
+### 선택 영역 (1.0.15)
+- Shift = 더하기, **Ctrl(또는 Alt) = 빼기**(사용자 요청, `selKeyOp`).
+- 픽셀당 1바이트 마스크(`Selection`), 바뀌면 `ver` 증가 → 윤곽선 경로 캐시(`selPath`). 점선은 타이머 9로 움직임(앞 창일 때만).
+- 작업 막대(`drawSelBar`): AI로 수정 · 주변으로 채우기(Delete, `healFill` 작업 스레드) · 색 · 투명(PNG로 저장) · 보정 · 복사 · 조각(Ctrl+J → `Markup::addImage`) · 자르기 · 반전 · 해제. "가장자리 흐림"은 작업할 때 적용.
+- 색 보정 미리보기는 D2D 효과 + 레이어 마스크라 **Wine에서는 안 보임**(효과 미지원, 예전부터) → 실제 PC에서 확인.
+- 개체 선택 = 배경 제거 모델에 사각형만 넣어 돌림(`startBgJob(2)`).
+
+### AI로 수정 (1.0.15)
+- G. 모델: 빠름 `gemini-nano-banana-2.1`, 고품질 `gemini-3-pro-image`(2026-12-22 확인, 구글이 이름을 자주 바꾸므로 404면 `genai.cpp` 확인). `v1beta/models/{모델}:generateContent`, 키는 `x-goog-api-key` 헤더로만, `store:false`. 비율·크기는 `imageConfig`(v1beta는 `responseFormat` 거부).
+- 마스크 인자가 없어서 흑백 마스크를 두 번째 그림으로 보낸다. 답은 선택 안에만 합치므로 바깥 픽셀은 절대 안 바뀐다.
+- 결제가 끊긴 키는 안 됨(무료 등급 없음). 요청이 도착했을 수 있으면 자동으로 다시 보내지 않는다(이중 과금 방지).
+- 모의 서버 시험: `genai.cpp`를 `-DDV_AI_HOST=L"127.0.0.1" -DDV_AI_PORT=8099 -DDV_AI_FLAGS=0`으로 컴파일.
+- **실제 키로는 아직 시험하지 않음.**
+
+### 그리기 도구
 - 레일: 선택·이동(H) | 펜(P) · 형광펜(F) | 직선(L) · 화살표(A) · 사각형(U) · 원(O) | 모자이크(Z) · 마스크(K) | 지우개(X) | 실행취소 · 다시실행.
 - 선택·이동: 도형을 끌면 이동, 빈 곳을 끌면 화면 이동. 선택하면 점선 테두리, Delete로 삭제, 툴바에서 그 도형 색·굵기 변경.
 - 모자이크는 원본 픽셀 평균 블록(크기 4~64), 마스크는 단색 사각형. 둘 다 다른 표시보다 아래에 그린다.
@@ -98,8 +130,10 @@ C++20, Windows 전용 API. Linux에서 **llvm-mingw**로 x64·ARM64 교차 빌�
 | V (3D) | 3D 비교 | Esc (측정 중) | 찍은 점 취소 → 측정 끝 |
 | + − / 휠 | 확대·축소 | R | 크기 조절 |
 | 0 / 1 | 전체 보기 / 1:1 | M | 색 보정 |
-| E | 표시 모드 | F | 형광펜 |
+| E | 편집 | F | 형광펜 |
 | C | 자르기 | V | 비교 모드 |
+| J | 마크 지우기 | F1 | 기능 소개 |
+| F2 | 이름 바꾸기 | Delete | 휴지통으로 보내기 |
 | Ctrl+R / Ctrl+Shift+R | 회전 | F11 | 전체 화면 |
 | Esc | 진행 중 작업(대화창·자르기·보정·표시·전체화면·비교) 취소, 없으면 **창 최소화** | T | 필름스트립 |
 
@@ -120,7 +154,7 @@ C++20, Windows 전용 API. Linux에서 **llvm-mingw**로 x64·ARM64 교차 빌�
 - 설치 폴더 `Help\`와 포터블 zip에 포함, 릴리스 자산 `DeepImage-Thumbnail-Help.zip` 별도. 설정 창 하단 **썸네일 문제 해결** 버튼 → 설치 폴더 Help 열기(없으면 GitHub 문서). 제거기는 Help 파일·폴더도 지운다.
 
 ### 배경 제거 (1.0.9)
-- 편집 툴바 "배경 제거"(wand-sparkles) 또는 이미지 모드 B 키(3D 모드에서 B는 여전히 바운딩 박스). **1.0.10부터** AI 마스크가 바로 확정되지 않고 `EditPanel::Bg` 다듬기 패널이 열림 → 적용 시 `pushEdit` + `doc.replace`(투명이면 컨테이너 PNG, `bgCutout` 체크무늬). 편집 툴바 "완료" = 적용, Esc = 취소(`doc.upload`로 원본 복원).
+- 편집 막대 "배경 제거"(wand-sparkles) 또는 이미지 모드 B 키(3D 모드에서 B는 여전히 바운딩 박스). **1.0.10부터** AI 마스크가 바로 확정되지 않고 `EditPanel::Bg` 다듬기 패널이 열림 → 적용 시 `pushEdit` + `doc.replace`(투명이면 컨테이너 PNG, `bgCutout` 체크무늬). 편집 툴바 "완료" = 적용, Esc = 취소(`doc.upload`로 원본 복원).
 - 다듬기 구조(`BgEdit`): 원본 PBGRA 사본 + AI 마스크(shared_ptr, 불변) → **stage**(작업 스레드, `bgComputeStage`: 강도 감마 2^(s/50) → 4연결 물체 라벨 → 선택 물체만(+림 팽창) → 가장자리 min/max(vHGW) → 부드럽게(박스 2회) → 색 번짐 제거 F=(I−(1−a)B)/a, B=배경 가중 저해상도 블러 → 흐림 배경) → **compose**(UI 스레드, 브러시 keep/erase 반영, 전체 또는 브러시 사각형만) → `ImageDoc::updatePixels`로 GPU 타일만 갱신(원본 프레임은 그대로). stage는 1개만 돌고 변경이 오면 `bgStageDirty`로 끝난 뒤 다시.
 - 도구 1~5: 이동 / 남기기·지우기 브러시(화면 px 지름 `bgBrush`, [ ]) / 물체 클릭(라벨 토글) / 영역(사각형 안만 AI 다시 → 밖은 배경). M = 제거 영역 빨간 표시, Ctrl+Z = 브러시 패치·AI 마스크·물체 목록 되돌리기(30단계). 패널 중에는 다른 단축키·저장·복사 막음.
 - 성능(컨테이너 2코어, 12MP): stage 기본 ~0.2초, 전부 켜면 ~1초, compose ~80ms.
@@ -160,6 +194,29 @@ C++20, Windows 전용 API. Linux에서 **llvm-mingw**로 x64·ARM64 교차 빌�
   - 지금 그림에 넣기: 표시하기로 전환, `Markup::addImage`(Shape `Tool::Image`, `img` + 지연 `bmp`, a-b 사각형, 펜 표시 아래에 그림), 화면 1:1 크기·그림의 70% 이하, 선택된 상태(손 도구).
   - 크기 조절: `Markup::handleAt/beginResize/resizeTo/endResize`(DragKind::ResizeShape) — 사각형·원·모자이크·가리기·그림의 선택 모서리. 그림은 비율 유지(Shift = 자유), 나머지는 반대.
   - 새 그림으로: `guardUnsaved` → `사진\\DeepImage Viewer\\clipboard_YYYYMMDD-HHMMSS.png` 저장 → `startMarkup` + `openPath`.
+
+### 마크 지우기 (1.0.15)
+- J / 편집 막대 "마크 지우기"(bandage) → `EditPanel::Heal`. 열면 바로 `findStar`(작업 스레드) → 찾은 별을 빨갛게 칠해 두고 사용자가 확인 후 지움(잘못 찾아도 그림은 안 바뀜). Delete = 칠한 곳 지우기, 1~3 도구, [ ] 크기, Ctrl+Z, 완료/Enter = 남은 칠까지 지우고 적용, Esc = 취소.
+- 별 모양은 `|u|^p+|v|^p<1`, **p = 0.69**(사용자가 준 실제 마크에서 측정). 모양이 틀리면 흰 테두리가 남는다. 별 안쪽은 흰색 덮임을 역산(`uncover`)하고 나머지는 PatchMatch로 채움.
+- 합성 마크 116개 중 109개 찾음, 마크 없는 사진 30장 중 3장 오탐.
+- **범위: 눈에 보이는 마크와 파일 안 정보만.** 픽셀 속 워터마크(SynthID 등)는 다루지 않으며, 화면 글에서도 지운다고 말하지 않는다.
+
+### 숨은 정보 (1.0.15)
+- 저장 대화상자 콤보(id 103): 남기기 / 모두 제거. 편집 안 한 그림을 같은 형식으로 저장하면(JPEG는 품질 95 이상) 다시 인코딩하지 않고 `metaStrip`으로 정보만 뺌. ICC 프로필은 남김. 저장 뒤 다시 검사하고 뺀 종류를 토스트로 표시. TIFF 등은 정보 없이 다시 인코딩.
+
+### 썸네일 끌어 내보내기 (1.0.15)
+- 필름스트립 썸네일을 6 DIP 넘게 끌면 `dragOut` → `SHDoDragDrop`(셸 데이터 개체, 복사만). 압축 항목은 먼저 추출. 우리 창에 다시 놓는 것은 무시.
+
+### 삭제 · 이름 바꾸기 (1.0.15)
+- 사용자가 "꼭 필요한 기능이 있으면 추가"를 맡겨서 넣음. Delete = 확인 창 → `SHFileOperation`(휴지통, 휴지통 없는 드라이브면 Windows가 다시 물음), F2 = 이름 창(실제 EDIT 컨트롤, 확장자 고정, 덮어쓰지 않음). `.dvnotes`도 같이 옮긴다.
+- 비교·표시·편집·노트·측정 중과 압축 파일 안에서는 안 됨(`canManageFile`). 오른쪽 클릭 메뉴는 큰 화면에서 끌지 않고 눌렀을 때만 — **썸네일 오른쪽 클릭은 그대로 비교 모드**.
+- `SetWindowSubclass`는 매니페스트 없는 comctl32 v5에서 이름으로 못 찾을 수 있어 쓰지 않고 `GWLP_WNDPROC`를 바꾼다.
+
+### UV프린팅 버튼 (1.0.15)
+- 이미지 보기 오른쪽 아래, 3D프린팅 버튼과 같은 모양·같은 링크(`open3dPrint`). 비교·표시·편집·색상 추출·슬라이드쇼·전체 화면에서는 숨기고, 몰입 보기에서는 필름스트립과 함께 나타난다(`drawUvButton`).
+
+### 기능 소개 (1.0.15)
+- `S.tourVersion`(레지스트리 `TourVersion`)이 `kVersion`과 다르면 시작할 때 한 번. 새 사용자는 기본 기능부터, 업데이트한 사용자는 "새로운 기능"부터. **`tour.cpp` pages()의 0번 쪽은 버전마다 새로 쓴다.**
 
 ### 정보 창
 - 버전 / 제작 **DMIND**(링크 → `https://www.godgok.com/3dmind/`) / 문의 메일 / **GitHub**(링크 → `https://github.com/XomPM/DeepImage-Viewer`). 링크는 강조색 + hover 밑줄 + 손 커서.
@@ -222,7 +279,7 @@ python3 package.py fonts        # → dist/
 
 1. 버전 문자열: `app/common.h kVersion`, `CMakeLists.txt project VERSION`, `package.py VERSION`, `app/resource.rc`·`setup/setup.rc`(FILEVERSION a,b,c,0 + 문자열 2곳), `licenses/LICENSES.txt`·`NOTICE-head.txt` 첫 줄, `README.md` 파일 이름.
 2. x64·arm64 빌드 → `package.py` → 버전 문자열(UTF-16) 포함 확인.
-3. `RELEASE_NOTES.md` 작성(한국어, 사용자 관점).
+3. `RELEASE_NOTES.md` 작성(한국어, 사용자 관점). `app/tour.cpp`의 "새로운 기능" 쪽도 이번 버전 내용으로 바꾼다.
 4. 저장소 갱신 후 `git push origin main` (커밋 메시지 끝에 Co-Authored-By/Claude-Session 줄).
 5. `D:\DeepImage Viewer\Release-<ver>\`에 파일 4개 + `DeepImage-Thumbnail-Help.zip` + 노트 + `release.cmd`(gh CLI: 없으면 winget 설치 → `gh auth login --web` → 릴리스가 있으면 `upload --clobber`, 없으면 `release create --target main --latest`) 커밋. CRLF + UTF-8 + `chcp 65001`, 괄호 블록 안에서 `%PATH%` 확장 금지.
 6. 사용자에게 `release.cmd` 더블클릭 안내 → 이후 `https://api.github.com/repos/XomPM/deepimage-viewer/releases`로 자산 확인.
@@ -236,6 +293,10 @@ python3 package.py fonts        # → dist/
 - 패키지 ID: Partner Center → 제품 ID의 Name/Publisher/PublisherDisplayName을 `store/identity.json`에 넣어야 업로드 가능(없으면 자리표시자). 
 - 앱 동작: `packagedAumid()`가 비어 있지 않으면 Store 실행 → AppUserModelID 덮어쓰지 않음, 기본 앱 설정은 `registeredAUMID=` 사용. Store 앱은 다른 앱 ProgID를 못 바꾸므로 썸네일 충돌 회피는 GitHub 설치판만.
 - 문서: `store/STORE-GUIDE.md`(등록 순서), `store/STORE-LISTING.md`(설명·검색어·runFullTrust 사유), `docs/PRIVACY.md`(개인정보 처리방침 URL).
+
+### Store 정책: 생성형 AI (1.0.15부터, 정책 7.20 11.16·10.5)
+- "AI로 수정"이 있으므로 ① 목록 설명에 생성형 AI 사용을 밝히고 ② 제출할 때 Partner Center에 표시하고 ③ 앱 안에 신고 방법(AI 창의 깃발 버튼 → 메일, `reportAi`)을 둔다. 셋 다 빼지 말 것.
+- 그림·글·API 키가 어디로 가는지 바뀌면 `docs/PRIVACY.md`를 먼저 고친다. Store가 `main`의 이 파일을 가리키므로 **제출 전에 main에 병합**돼 있어야 한다.
 
 ### Partner Center 실제 등록 (2026-11-01)
 - 제품은 반드시 **"MSIX 또는 PWA 앱"**(EXE/MSI 앱은 서명된 설치 파일 URL이 필요해 불가). Store ID `9NGVFW0BKS97`, Name `0B0E4BB4.DeepImageViewer`, Publisher `CN=491EF4DE-ED2A-4D71-9E7B-7DF6D46E9373`, PublisherDisplayName `디마인드`, PFN `0B0E4BB4.DeepImageViewer_qkmcfd0fett58` → `store/identity.json`.
@@ -276,3 +337,4 @@ python3 package.py fonts        # → dist/
 - **1.0.12** (2026-11-28): 3D 화면 캡처(모델 옆 저장 → 새 창 표시 모드, 크기·배경·오버레이 옵션, 복사/다른 이름), 3D 노트(면·엣지·꼭짓점 화살표 + 글·사진, 회전해도 정면 유지, 가려지면 흐리게, .dvnotes 저장). Wine에서 확인.
 - **1.0.13** (2026-11-28): 이미지 보기 노트(화살표+글·사진, 저장·복사에 포함). GitHub 최신 릴리스는 아직 v1.0.10(1.0.11~1.0.13 release.cmd 미실행).
 - **1.0.14** (2026-11-28): 표시하기에 노트 도구 통합, 노트 글자·상자 크기(이미지·3D), Ctrl+V 붙여넣기(지금 그림에 넣기: 옮기기·모서리 크기 조절 / 새 그림으로), 박스 도형 모서리 크기 조절. Wine에서 확인. Store: 2026-11-28 Submission 8로 1.0.14 제출(인증 중) — 스크린샷 4장 교체(notes3d·measure3d·markup·compare, ko/en). 스크린샷 업로드는 `.clear-upload-card` 안 input에 **한 장씩**(multiple 아님, 사이 14초 대기), 기존 것은 카드 오른쪽 위 휴지통 클릭. README 스크린샷도 `docs/screenshots/`의 같은 4장.
+- **1.0.15** (2026-12-22): 마크 지우기(J), 숨은 정보 없이 저장, 썸네일 끌어 내보내기, 기능 소개(F1, 설치·업데이트 뒤 한 번), 표시·편집 합치기(세로 도구 막대), 선택 영역, 구글 AI로 수정(G), 이미지 보기 UV프린팅 버튼, 휴지통으로 보내기(Delete)·이름 바꾸기(F2)·오른쪽 클릭 메뉴. Wine에서 확인, 실제 PC(브라우저로 끌기, 아이콘 표시) 확인 필요.

@@ -68,9 +68,8 @@ void App::pasteImage() {
 void App::pasteIntoCurrent(ComPtr<IWICBitmap> img) {
     if (!img || mode != Mode::Image || !doc.loaded()) return;
     if (compare) toggleCompare(0);
-    if (editMode) toggleEdit(0);
-    if (!annot) toggleAnnot(1);
-    if (noting) setTool(Tool::Hand);
+    if (!editMode) toggleEdit(1);
+    setTool(Tool::Hand);
     UINT w = 0, h = 0;
     img->GetSize(&w, &h);
     // as big as it is on screen, but never bigger than 70% of the picture
@@ -101,7 +100,6 @@ void App::pasteAsNew(ComPtr<IWICBitmap> img) {
         for (int n = 2; GetFileAttributesW(out.c_str()) != INVALID_FILE_ATTRIBUTES && n < 100; ++n)
             out = dir + fmtf(L"\\clipboard_%04d%02d%02d-%02d%02d%02d-%d.png", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, n);
         if (!saveBitmap(out, GUID_ContainerFormatPng, img.Get(), 1, L"", false)) { toast(T("save.failed"), true); return; }
-        if (annot) toggleAnnot(0);
         if (editMode) toggleEdit(0);
         startMarkup = true; // straight to markup once it is open
         openPath(out);

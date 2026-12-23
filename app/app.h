@@ -2,7 +2,9 @@
 // Copyright (c) DMIND <dmind114@gmail.com>. MIT License.
 #pragma once
 #include "common.h"
+#include "aiimage.h"
 #include "bgedit.h"
+#include "heal.h"
 #include "update.h"
 #include "edit.h"
 #include "gfx.h"
@@ -10,13 +12,14 @@
 #include "imageview.h"
 #include "info.h"
 #include "model3d.h"
+#include "select.h"
 #include "thumbs.h"
 #include "ui.h"
 #include <mutex>
 
 namespace dv {
 
-enum : UINT { WM_APP_IMAGE = WM_APP + 1, WM_APP_MODEL, WM_APP_THUMB, WM_APP_PRELOAD, WM_APP_IMAGE_R, WM_APP_MODEL_R, WM_APP_BG, WM_APP_BG_PROGRESS, WM_APP_BG_STAGE, WM_APP_UPD };
+enum : UINT { WM_APP_IMAGE = WM_APP + 1, WM_APP_MODEL, WM_APP_THUMB, WM_APP_PRELOAD, WM_APP_IMAGE_R, WM_APP_MODEL_R, WM_APP_BG, WM_APP_BG_PROGRESS, WM_APP_BG_STAGE, WM_APP_UPD, WM_APP_HEAL, WM_APP_RENAME, WM_APP_EDIT, WM_APP_FIELD };
 
 struct FileEntry {
     std::wstring path, name, ext;
@@ -26,17 +29,33 @@ struct FileEntry {
 };
 
 enum class Mode { Empty, Image, Model };
-enum class EditPanel { None, Crop, Adjust, Bg };
-enum class DragKind { None, Pan, Draw, Orbit, PanModel, Crop, MoveShape, ResizeShape, BgBrush, BgArea };
+enum class EditPanel { None, Crop, Adjust, Bg, Heal };
+enum class DragKind { None, Pan, Draw, Orbit, PanModel, Crop, MoveShape, ResizeShape, BgBrush, BgArea, HealBrush, Select };
 
 struct Toast { std::wstring text; bool error; DWORD t0; };
 
 struct ModalButton { std::wstring label; Action action; bool primary = false; bool danger = false; };
 struct Modal {
-    int kind = 0;                 // 0 none, 1 settings, 2 about, 3 resize, 4 confirm
+    int kind = 0;                 // 0 none, 1 settings, 2 about, 3 resize, 4 confirm, 5 feature guide, 6 rename, 7 Google AI key
     std::wstring title, message;
     std::vector<ModalButton> buttons;
 };
+
+// a real edit control (for the Korean IME) placed inside our own drawing (aipanel.cpp)
+struct TextField {
+    HWND hwnd = nullptr;
+    HFONT font = nullptr;
+    HBRUSH brush = nullptr;
+    D2D1_RECT_F rect{};
+    void open(HWND parent, const std::wstring& text, bool password, int limit);
+    void place(const D2D1_RECT_F& r); // shows it there; Enter and Esc arrive as WM_APP_FIELD
+    void hide();
+    void close();
+    std::wstring text() const;
+};
+
+bool readPixels(IWICBitmap* b, std::vector<uint8_t>& px, UINT& w, UINT& h);
+ComPtr<IWICBitmap> makeBitmap(const std::vector<uint8_t>& px, UINT w, UINT h); // premultiplied BGRA
 
 class App {
 public:
@@ -59,12 +78,13 @@ public:
     ImageDoc doc;
     ImageView view;
     Markup markup;
-    bool annot = false, editMode = false;
+    bool editMode = false; // markup, selections and pixel edits are one mode
     EditPanel panel = EditPanel::None;
     Adjust adj;
     Effects fx;
     bool fxActive = false;
-    std::vector<EditSnapshot> editUndo;
+    std::vector<EditSnapshot> editUndo, editRedo;
+    uint32_t editRedoRev = 0; // markup.rev after the last undo: a new mark ends the redo list
     bool editDirty = false;
     D2D1_RECT_F crop{};
     int cropAspect = 0, cropHandle = -1;
@@ -195,6 +215,7 @@ public:
     bool bgBusy = false, bgDownloading = false;
     bool bgCutout = false; // current picture had its background removed: show the checkerboard
     float bgProgress = 0;
+    int bgKind = 0;        // what the running job is for (see BgJob)
     uint64_t bgSeq = 0;
     std::shared_ptr<std::atomic<bool>> bgCancel;
     struct BgJob;          // worker result (bgpanel.cpp)
@@ -222,6 +243,121 @@ public:
     void drawBgOverlay();
     bool bgCheckerboard() const { return bgCutout || (panel == EditPanel::Bg && bge.p.bgMode == 0 && !bge.showMask); }
     void drawBgBusy();
+    bool ownsPixels() const { return panel == EditPanel::Bg || panel == EditPanel::Heal; } // the panel shows its own preview
+
+    // ------------------------------------------------------------ the editor (editor.cpp)
+    bool marking() const { return editMode && panel == EditPanel::None; } // the tool of the column is in use
+    bool pixelsBusy() const { return ownsPixels() || jobBusy || bgBusy; } // the picture must not be changed now
+    static constexpr int kGroups = 6; // marquee, lasso, smart selection, shapes, hiding, turning (no tools)
+    Tool groupTool[kGroups] = {Tool::SelRect, Tool::Lasso, Tool::QuickSel, Tool::Arrow, Tool::Mosaic, Tool::Hand}; // last used
+    static const std::vector<Tool>& groupTools(int g);
+    void cycleGroup(int g);
+    int railMenu = -1; // group whose tools are listed next to the column
+    D2D1_RECT_F rcRail{}, railMenuAt{}, rcRailMenu{};
+    std::vector<std::pair<int, D2D1_RECT_F>> railCells;
+    void drawRailMenu();
+    void drawEditBar(float cx, float top);
+    void rotateEdit(int deg);
+    void flipEdit(bool horizontal);
+    EditSnapshot snapshot();
+    void restore(EditSnapshot& s);
+    bool canUndo() { return markup.canUndo() || !editUndo.empty(); }
+    bool canRedo();
+    void undoStep();
+    void redoStep();
+    void commitPixels(ComPtr<IWICBitmap> out);
+
+    // selection
+    Selection sel, selBase; // selBase: what was selected when the drag began
+    SelOp selOp = SelOp::Replace, selDragOp = SelOp::Replace;
+    int selTol = 32;
+    bool selContig = true;
+    float selBrush = 40, selFeather = 0; // brush diameter in screen DIPs, soft edge in picture pixels
+    uint32_t selColor = 0xFFFFFF;
+    D2D1_POINT_2F selA{}, selB{};
+    std::vector<SelPt> lasso;
+    Mask brushMask;
+    QuickSelect quick;
+    SelRect selPicBox;
+    ComPtr<ID2D1PathGeometry> selGeo;
+    uint32_t selGeoVer = 0;
+    ID2D1Geometry* selPath();
+    void resetSelection();
+    SelOp selKeyOp() const;
+    void selDown(float x, float y);
+    void selMove(float x, float y);
+    void selUp(float x, float y);
+    void selectObject(WICRect box); // bgpanel.cpp
+    void onObjectMask(const Mask& m);
+    void selAll();
+    void selInvert();
+    void selNone();
+    Mask softMask(float atLeast = 0) const;
+    void selFill(int kind);
+    ComPtr<IWICBitmap> selPicture();
+    void selCopy();
+    void selToLayer();
+    void selCrop();
+    void drawSelection();
+    void drawSelBar();
+
+    // work on the pixels in a worker thread
+    struct EditJob;
+    int jobBusy = 0; // 1 filling, 2 waiting for the AI service
+    uint64_t jobGen = 0;
+    DWORD jobStart = 0;
+    void cancelJob();
+    void onEditJob(EditJob* job);
+    static void postEditJob(HWND hw, uint64_t gen, std::vector<uint8_t> px, UINT w, UINT h, const std::string& err, const std::wstring& detail, bool badKey);
+
+    // edits by prompt through Google's service (aipanel.cpp)
+    bool aiOpen = false;
+    ComPtr<IWICBitmap> aiResult; // the last answer, while it can be tried again
+    std::wstring aiPrompt;
+    TextField aiField, keyField;
+    bool aiFresh();
+    void openAi();
+    void closeAi();
+    void runAi(bool again);
+    void reportAi();
+    void openAiKey();
+    void saveAiKey();
+    void drawAiCard();
+    void drawAiKey(const D2D1_RECT_F& card);
+
+    // mark removal (EditPanel::Heal, healpanel.cpp); the brush size is shared with the background panel
+    struct HealResult;
+    HealEdit heal;
+    int healTool = 1;      // 0 pan, 1 paint, 2 unpaint
+    int healBusy = 0;      // 1 looking for a mark, 2 filling: the pixels stay as they are meanwhile
+    int healThen = 0;
+    uint64_t healGen = 0;
+    std::shared_ptr<std::atomic<bool>> healCancel;
+    D2D1_POINT_2F healLast{};
+    HealRect healStrokeRect;
+    void beginHeal();
+    void healFind();
+    void healRun(int then);
+    void onHealResult(HealResult* r);
+    void healShow(const HealRect& r);
+    void healUndo();
+    void applyHeal();
+    void closeHeal(bool restore);
+    void drawHealPanel();
+    void drawHealOverlay();
+
+    // feature guide (tour.cpp)
+    std::vector<int> tourOrder;
+    int tourPage = 0;
+    void openTour(bool whatsNew);
+    void tourOnStart();
+    void tourGo(int d);
+    void drawTour(const D2D1_RECT_F& card);
+
+    // a thumbnail dragged into another program
+    int stripPress = -1;       // thumbnail under the pressed left button
+    bool draggingOut = false;
+    void dragOut(int k);
     void pickMeasure(float x, float y, bool commit);
     void drawMeasure();
     std::wstring lengthText(float v) const;
@@ -314,7 +450,9 @@ public:
     void drawImageStage();
     void drawModelStage();
     void drawGizmo();
-    void drawPrintButton();
+    D2D1_RECT_F drawPrintButton(const char* key, float right, float bottom);
+    void drawUvButton();
+    D2D1_RECT_F rcUv{}; // where the UV printing button is (empty while hidden)
     void drawToolbars();
     void drawRail();
     void drawCropOverlay();
@@ -328,13 +466,17 @@ public:
     void drawToasts();
     void drawDrop();
     struct TbItem {
-        enum T { Btn, Sep, Zoom, Swatches, Width, Primary } type = Btn;
+        enum T { Btn, Sep, Zoom, Swatches, Width, Primary, Slider } type = Btn;
         const char* icon = nullptr;
         const char* tip = nullptr;
         Action action;
         bool on = false, enabled = true;
         const wchar_t* label = nullptr;
+        float val = 0, mn = 0, mx = 1;   // Slider; its name is `tip`
+        std::function<void(float)> set;
+        bool compact = false;            // a slider without its name
     };
+    TbItem sliderItem(const char* key, float v, float mn, float mx, std::function<void(float)> set);
     float toolbarWidth(const std::vector<TbItem>& items);
     void toolbar(uint64_t id, const std::vector<TbItem>& items, float cx, float top);
 
@@ -354,13 +496,13 @@ public:
     void applyTheme();
     void applyLanguage();
     void toast(const std::wstring& t, bool err = false);
-    void toggleAnnot(int on = -1);
     void toggleEdit(int on = -1);
     void toggleFullscreen();
     void toggleInfo();
     void setTool(Tool t);
     void saveAs();
     void copyImage();
+    bool untouched(); // what is on screen is exactly the file
     void open3dPrint();
     void saveScreenshot();
     bool notesInOutput = true; // saving over the picture itself keeps notes as notes (no double copy)
@@ -369,7 +511,6 @@ public:
     ComPtr<IWICBitmap> composite(bool white, bool withMarkup = true, bool withEffects = true);
     ComPtr<IWICBitmap> compositeRight();
     void pushEdit();
-    void undoEdit();
     void bakeOrientationIntoImage();
     void beginCrop();
     void applyCrop();
@@ -377,13 +518,33 @@ public:
     void applyAdjust();
     void openResize();
     void applyResize();
-    void afterPixelEdit();
+    void afterPixelEdit(bool keepView = false);
     void confirm(const std::wstring& title, const std::wstring& msg, std::vector<ModalButton> buttons);
     void guardUnsaved(Action proceed);
     uint64_t cacheBytes = 0;
     void openSettings() { modal = Modal{}; modal.kind = 1; cacheBytes = thumbCacheBytes(); }
     void openAbout() { modal = Modal{}; modal.kind = 2; }
-    void closeModal() { modal = Modal{}; }
+    void closeModal() { closeRename(); keyField.close(); modal = Modal{}; }
+    // fileops.cpp: the file on screen
+    HWND renameHwnd = nullptr; // name field (a real edit control, for the Korean IME)
+    HFONT renameFont = nullptr;
+    HBRUSH renameBrush = nullptr;
+    D2D1_RECT_F renameRect{};
+    std::wstring renamePath;
+    bool menuPress = false; // the right button went down where a click opens the file menu
+    bool canManageFile(bool tell);
+    void askDelete();
+    void deleteFile(const std::wstring& path);
+    void showNothing();
+    void askRename();
+    void applyRename();
+    void closeRename();
+    void drawRename(const D2D1_RECT_F& c);
+    COLORREF renameBack() const;
+    void fileMenu(float x, float y);
+    void showInFolder();
+    void copyFile();
+    ComPtr<IDataObject> fileObject(const std::wstring& path);
     void updateTitle();
     std::wstring statusText();
     void requestThumbs();

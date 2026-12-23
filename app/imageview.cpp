@@ -137,6 +137,7 @@ Markup::Markup() {
 void Markup::commit(std::vector<std::shared_ptr<Shape>> next) {
     auto d = doc();
     if (!d) return;
+    ++rev;
     d->undo.push_back(d->shapes);
     if (d->undo.size() > 200) d->undo.erase(d->undo.begin());
     d->shapes = std::move(next);
@@ -183,7 +184,7 @@ static bool hit(const Shape& s, D2D1_POINT_2F p, float r) {
 }
 
 void Markup::begin(D2D1_POINT_2F p, float k) {
-    if (!doc() || tool == Tool::Hand || tool == Tool::Note) return;
+    if (!doc() || tool == Tool::Hand || tool == Tool::Note || isSelTool(tool)) return;
     if (tool == Tool::Eraser) {
         erasing_ = true;
         erased_.clear();

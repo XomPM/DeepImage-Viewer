@@ -106,7 +106,7 @@ void App::toggleNotes(int on) {
             noting = false;
             if (compare) toggleCompare(0);
             if (picking) togglePicker(0);
-            if (!annot) toggleAnnot(1);
+            if (!editMode) toggleEdit(1);
             if (!S.notesShow) { S.notesShow = true; S.save(); }
             setTool(Tool::Note);
             requestPaint();
@@ -116,7 +116,7 @@ void App::toggleNotes(int on) {
         toast(T(img ? "note.hint.img" : "note.hint"));
     } else {
         closeNoteEditor();
-        if (mode == Mode::Image && annot && markup.tool == Tool::Note) markup.tool = Tool::Pen;
+        if (mode == Mode::Image && editMode && markup.tool == Tool::Note) markup.tool = Tool::Hand;
     }
     requestPaint();
 }

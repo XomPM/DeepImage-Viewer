@@ -13,7 +13,8 @@ float cyOf(const D2D1_RECT_F& r) { return (r.top + r.bottom) / 2; }
 const uint32_t kBgColors[] = {0xFFFFFF, 0x000000, 0xF2F2F7, 0x8E8E93, 0xFF3B30, 0x34C759, 0x0A84FF, 0xFFCC00};
 } // namespace
 
-// kind 0: whole picture (opens the panel); kind 1: AI again inside `roi` (outside becomes background)
+// kind 0: whole picture (opens the panel); kind 1: AI again inside `roi` (outside becomes background);
+// kind 2: the object inside `roi` for the selection tool
 struct App::BgJob {
     uint64_t seq = 0;
     int kind = 0;
@@ -26,8 +27,7 @@ struct App::BgJob {
 };
 
 void App::removeBackground() {
-    if (bgBusy || mode != Mode::Image || !doc.loaded() || doc.img.frames.empty()) return;
-    if (panel == EditPanel::Bg) return;
+    if (pixelsBusy() || mode != Mode::Image || !doc.loaded() || doc.img.frames.empty()) return;
     if (!bg::runtimeAvailable()) { toast(T("bg.noruntime"), true); return; }
     if (bg::modelReady()) { startBgJob(0, false); return; }
     // first use: the model is a one-off ~224 MB download
@@ -36,9 +36,19 @@ void App::removeBackground() {
              {T("bg.dl.go"), [this] { closeModal(); startBgJob(0, true); }, true}});
 }
 
+void App::selectObject(WICRect box) {
+    if (pixelsBusy() || !doc.loaded()) return;
+    if (!bg::runtimeAvailable()) { toast(T("bg.noruntime"), true); return; }
+    if (bg::modelReady()) { startBgJob(2, false, box); return; }
+    confirm(T("bg.dl.title"), T("sel.dl.msg"),
+            {{T("cancel"), [this] { closeModal(); requestPaint(); }},
+             {T("bg.dl.go"), [this, box] { closeModal(); startBgJob(2, true, box); }, true}});
+}
+
 void App::startBgJob(int kind, bool download, WICRect roi) {
     if (bgBusy || !doc.loaded() || doc.img.frames.empty()) return;
     bgBusy = true;
+    bgKind = kind;
     bgDownloading = download;
     bgProgress = 0;
     const uint64_t s = ++bgSeq;
@@ -65,7 +75,7 @@ void App::startBgJob(int kind, bool download, WICRect roi) {
         UINT W = 0, H = 0;
         src->GetSize(&W, &H);
         std::vector<uint8_t> m;
-        if (ok && !cancel->load()) ok = bg::predictMask(src.Get(), kind == 1 ? &roi : nullptr, m, job->err, job->device);
+        if (ok && !cancel->load()) ok = bg::predictMask(src.Get(), kind ? &roi : nullptr, m, job->err, job->device);
         else ok = false;
         if (ok && kind == 0) {
             job->src = std::make_shared<BgSource>();
@@ -77,7 +87,7 @@ void App::startBgJob(int kind, bool download, WICRect roi) {
                 job->mask = std::make_shared<std::vector<uint8_t>>(std::move(m));
                 job->stage = bgComputeStage(*job->src, *job->mask, BgParams{});
             }
-        } else if (ok && kind == 1) {
+        } else if (ok) {
             // the new AI mask: the area's result, background everywhere else
             job->mask = std::make_shared<std::vector<uint8_t>>((size_t)W * H, 0);
             for (int y = 0; y < roi.Height; ++y)
@@ -117,6 +127,8 @@ void App::onBgJob(BgJob* raw) {
         bge.composeAll();
         bgShowAll();
         toast(fmtf(T("bg.ready"), job->device.c_str(), job->ms / 1000.0));
+    } else if (job->kind == 2) {
+        if (panel == EditPanel::None) onObjectMask(*job->mask);
     } else if (panel == EditPanel::Bg) {
         BgEdit::Undo u;
         u.kind = 1;
@@ -203,7 +215,7 @@ void App::applyBg() {
     doc.replace(out);
     if (transparent) doc.img.container = GUID_ContainerFormatPng; // keep the transparency when saving
     bgCutout = transparent;
-    afterPixelEdit();
+    afterPixelEdit(true);
     editDirty = true;
     toast(T(transparent ? "bg.applied.png" : "bg.applied"));
 }

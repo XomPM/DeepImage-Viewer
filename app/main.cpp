@@ -60,6 +60,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
     if (!A.create(inst, L"")) return 1;
     A.markBmp = loadMark(inst);
     if (!file.empty()) A.openPath(file);
+    if (!settings && !about && !A.startMarkup) A.tourOnStart();
     if (settings) A.openSettings();
     if (about) A.openAbout();
     A.scheduleUpdateCheck();

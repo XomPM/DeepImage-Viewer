@@ -26,6 +26,7 @@ DeepImage Viewer는 사진과 3D 파일을 한 프로그램에서 빠르게 여�
 • 두 이미지 비교 모드, 전체 보기 · 화면 꽉 차게 · 폭/높이 맞춤 · 1:1 (선택 기억)
 • 펜 · 형광펜 · 도형 · 모자이크 · 마스크 표시 도구
 • 자르기, 크기 조절, 밝기 · 대비 · 색 보정, 다른 형식으로 저장
+• AI로 수정(생성형 AI 사용): 고른 곳을 글로 설명하면 구글의 이미지 생성 AI가 바꿉니다. 본인의 구글 AI API 키가 필요하고 요금은 구글이 청구하며, 실행할 때만 그림과 글이 구글로 전송됩니다. 부적절한 결과는 앱 안에서 신고할 수 있습니다.
 • EXIF 촬영 정보와 히스토그램
 • Windows 라이트/다크 테마와 강조색에 맞춰 바뀌는 디자인, 한국어/English
 • x64와 ARM64(Snapdragon) 네이티브 지원, 빠른 시작
@@ -62,6 +63,7 @@ DeepImage Viewer opens your photos and 3D files in one fast native Windows app.
 • Side-by-side compare, fit / fill / fit width / fit height / 1:1 (remembered)
 • Markup: pen, highlighter, shapes, mosaic and mask
 • Crop, resize, brightness / contrast / colour adjustments, save as another format
+• Edit with AI (uses live generative AI): describe a change to the selected area and Google's image model makes it. Needs your own Google AI API key; Google charges for it. The picture and text are sent to Google only when you run it. Inappropriate results can be reported in the app.
 • EXIF details and histogram
 • Follows the Windows light/dark theme and accent colour; Korean and English
 • Native x64 and ARM64, starts instantly

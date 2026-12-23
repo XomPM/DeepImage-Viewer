@@ -32,6 +32,7 @@ public:
     // frame lifecycle
     void begin();
     void end();
+    D2D1_RECT_F editRect{}; // where an edit control lies over the window; tooltips keep off it
     void drawTooltip();
 
     // input (called by window procedure)
@@ -42,6 +43,7 @@ public:
     bool overWidget(float x, float y) const;
     HCURSOR cursorAt(float x, float y) const;
     bool tooltipDue();                        // hover timer elapsed and tooltip not yet shown
+    void cancelPress() { active_ = 0; leftDown = false; } // the press turned into something else
     void clearHover() { hot_ = 0; tipShown_ = false; }
 
     // layers (modal dialogs set this to block lower layers)
@@ -74,7 +76,7 @@ private:
     std::vector<Region> regions_, building_;
     uint64_t hot_ = 0, active_ = 0;
     DWORD hoverSince_ = 0;
-    bool tipShown_ = false;
+    bool tipShown_ = false, tipOff_ = false;
 };
 
 extern UI U;

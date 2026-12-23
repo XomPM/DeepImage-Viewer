@@ -23,11 +23,14 @@ struct Settings {
     bool capOverlay = true;  // measurements and notes drawn into the picture
     bool capOpen = true;     // open the capture in a new window, ready to mark up
     bool notesShow = true;   // 3D notes visible
+    bool aiPro = false;      // AI edits with the slower, better model
     bool updateCheck = true; // look for a new version once a day (GitHub installs)
     uint32_t updateLast = 0; // day (since 1970) of the last check
     WINDOWPLACEMENT placement{};
     bool hasPlacement = false;
     std::wstring lastDir;
+    std::wstring tourVersion; // version whose feature guide has been shown
+    bool usedBefore = false;  // settings of an earlier run exist (not saved)
     void load();
     void save() const;
 };
