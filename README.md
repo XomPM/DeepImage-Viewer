@@ -17,9 +17,9 @@ Made by **DMIND** · dmind114@gmail.com
 
 | 파일 | 대상 |
 |---|---|
-| `DeepImage-Viewer-1.0.15-Setup-x64.exe` | 일반 Windows PC (Intel / AMD) |
-| `DeepImage-Viewer-1.0.15-Setup-arm64.exe` | ARM 기반 Windows PC (Snapdragon 등) |
-| `DeepImage-Viewer-1.0.15-Portable-*.zip` | 설치 없이 실행 (탐색기 썸네일 제외) |
+| `DeepImage-Viewer-1.0.16-Setup-x64.exe` | 일반 Windows PC (Intel / AMD) |
+| `DeepImage-Viewer-1.0.16-Setup-arm64.exe` | ARM 기반 Windows PC (Snapdragon 등) |
+| `DeepImage-Viewer-1.0.16-Portable-*.zip` | 설치 없이 실행 (탐색기 썸네일 제외) |
 
 설치는 현재 사용자 계정에만 진행되어 관리자 권한이 필요 없습니다. Windows 10 / 11.
 
@@ -31,7 +31,7 @@ Made by **DMIND** · dmind114@gmail.com
 - **압축 파일:** ZIP · CBZ · TAR · CBT를 폴더처럼 보기, PgUp/PgDn 폴더 이동
 - **보기:** 전체 보기 · 화면 꽉 차게(몰입) · 폭 맞춤 · 높이 맞춤 · 1:1, 두 이미지 비교, 슬라이드쇼(F5), 색상 추출(I)
 - **편집 (E):** 모든 도구를 왼쪽 세로 막대 하나에. 실행 취소·다시 실행이 표시와 픽셀 편집을 함께 되돌림
-- **선택 영역:** 사각형·원, 올가미·브러시, 빠른 선택·마술봉·AI 개체 선택 → 채우기, 투명, 색 보정, 복사, 조각으로 옮기기, 자르기
+- **선택 영역:** 사각형·원·올가미, 브러시, 빠른 선택·마술봉·AI 개체 선택 → 채우기, 투명, 색 보정, 복사, 조각으로 옮기기, 자르기
 - **AI로 수정 (G):** 고른 곳을 글로 설명해 바꾸기 (본인의 구글 AI API 키 필요, 요금은 구글이 청구)
 - **그리기:** 펜, 형광펜, 직선, 화살표, 사각형, 원, 모자이크, 마스크, **노트**(화살표 + 글·사진, 글자·상자 크기), 선택·이동·크기 조절
 - **붙여넣기 (Ctrl+V):** 클립보드 그림을 지금 그림 안에(옮기기·크기 조절) 또는 새 그림으로
@@ -61,7 +61,7 @@ Made by **DMIND** · dmind114@gmail.com
 | 0 / 1 | 전체 보기 / 실제 크기 |
 | Tab | 정보 패널 |
 | E | 편집 |
-| S / Q / W (편집) | 사각형·원 선택 / 올가미·브러시 / 빠른 선택·마술봉·개체 |
+| S / Q / W (편집) | 사각형·원·올가미 선택 / 선택 브러시 / 빠른 선택·마술봉·개체 |
 | Ctrl+A / Ctrl+D / Ctrl+Shift+I | 전체 선택 / 해제 / 반전 |
 | G | AI로 수정 |
 | N | 노트 (이미지: 편집의 노트 도구, 3D: 노트 모드) · Shift+N 숨기기 |

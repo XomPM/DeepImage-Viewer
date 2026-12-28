@@ -167,6 +167,8 @@ public:
     D2D1_RECT_F noteCardRect{}, noteEditRect{};
     float noteDragX = 0, noteDragY = 0, noteDragDX = 0, noteDragDY = 0;
     bool noteDragMoved = false;
+    uint32_t notePoint = 0; // the note whose point is being dragged
+    void dragNotePoint(uint32_t id, const D2D1_RECT_F& pane, float x, float y, bool first);
     DWORD noteVisTick = 0;
     std::wstring notesFile;           // where this model's notes are kept
     bool notesLoadedFor(const std::wstring& path) const { return notesKey == path; }
@@ -248,8 +250,8 @@ public:
     // ------------------------------------------------------------ the editor (editor.cpp)
     bool marking() const { return editMode && panel == EditPanel::None; } // the tool of the column is in use
     bool pixelsBusy() const { return ownsPixels() || jobBusy || bgBusy; } // the picture must not be changed now
-    static constexpr int kGroups = 6; // marquee, lasso, smart selection, shapes, hiding, turning (no tools)
-    Tool groupTool[kGroups] = {Tool::SelRect, Tool::Lasso, Tool::QuickSel, Tool::Arrow, Tool::Mosaic, Tool::Hand}; // last used
+    static constexpr int kGroups = 5; // outlines (rectangle, ellipse, lasso), smart selection, shapes, hiding, turning (no tools)
+    Tool groupTool[kGroups] = {Tool::SelRect, Tool::QuickSel, Tool::Arrow, Tool::Mosaic, Tool::Hand}; // last used
     static const std::vector<Tool>& groupTools(int g);
     void cycleGroup(int g);
     int railMenu = -1; // group whose tools are listed next to the column

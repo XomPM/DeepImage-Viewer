@@ -17,11 +17,11 @@ struct TourPage { Str title, sub; std::vector<TourItem> items; };
 const std::vector<TourPage>& pages() {
     static const std::vector<TourPage> p = {
         {{L"새로운 기능", L"What's new"}, {L"이번 버전에 추가된 기능입니다", L"Added in this version"}, {
-            {"pen-line", {L"편집 하나로", L"One editor"}, {L"표시와 편집을 합쳤습니다. 모든 도구가 왼쪽 세로 막대에 있고, 모서리 표시가 있는 버튼을 누르면 비슷한 도구가 펼쳐집니다.", L"Markup and editing are one. All tools sit in the left column; a button with a corner mark lists similar tools."}, L"E"},
-            {"square-dashed", {L"선택 영역", L"Selections"}, {L"사각형·원, 올가미·브러시, 빠른 선택·마술봉·개체 선택으로 고른 곳만 채우고, 지우고, 옮기고, 보정합니다.", L"Pick an area by shape, lasso, brush, colour or object, then fill, erase, move or adjust just that."}, L"S Q W"},
+            {"message-square-plus", {L"노트가 가리키는 점 옮기기", L"Move a note's point"}, {L"이미 붙인 노트도 화살표 끝의 점을 잡아 끌면 다른 곳을 가리킵니다. 이미지와 3D 모두 됩니다.", L"Take the dot at the arrow's tip and drag it to point somewhere else, on pictures and 3D models."}, L"N"},
+            {"brush", {L"선택 브러시", L"Selection brush"}, {L"도구 막대에 따로 나왔습니다. 칠한 곳이 선택되고, Ctrl을 누르고 칠하면 빠집니다.", L"Now a button of its own: paint to select, hold Ctrl to take away."}, L"Q"},
+            {"square-dashed", {L"선택 영역", L"Selections"}, {L"사각형·원·올가미는 한 버튼에 있습니다. 브러시, 빠른 선택·마술봉·개체 선택으로도 고른 곳만 채우고, 지우고, 옮기고, 보정합니다.", L"Pick an area by shape, lasso, brush, colour or object, then fill, erase, move or adjust just that."}, L"S Q W"},
             {"sparkles", {L"AI로 수정", L"Edit with AI"}, {L"고른 곳을 글로 설명해 바꿉니다. 본인의 구글 AI API 키가 필요하고 요금은 구글이 청구합니다.", L"Describe a change to the selected area. Needs your own Google AI API key; Google charges for it."}, L"G"},
-            {"bandage", {L"마크 · 숨은 정보 지우기", L"Remove marks and hidden data"}, {L"별 모양 AI 마크를 찾아 지우고, 저장 창에서 EXIF·AI 프롬프트 같은 정보를 뺍니다.", L"Finds and removes the star-shaped AI mark; the save dialog can leave out EXIF, AI prompts and more."}, L"J"},
-            {"folder-open", {L"파일 다루기", L"Handling files"}, {L"썸네일을 웹 페이지·메일·폴더로 끌어다 놓고, Delete로 휴지통에 보내고, F2로 이름을 바꿉니다.", L"Drag thumbnails into web pages, mails or folders; Delete sends to the recycle bin, F2 renames."}, L"F2"}}},
+            {"bandage", {L"마크 · 숨은 정보 지우기", L"Remove marks and hidden data"}, {L"별 모양 AI 마크를 찾아 지우고, 저장 창에서 EXIF·AI 프롬프트 같은 정보를 뺍니다.", L"Finds and removes the star-shaped AI mark; the save dialog can leave out EXIF, AI prompts and more."}, L"J"}}},
         {{L"보기", L"Viewing"}, {L"이미지와 3D 파일을 한 화면에서 봅니다", L"Pictures and 3D files in one place"}, {
             {"folder-open", {L"끌어다 놓아 열기", L"Drop to open"}, {L"이미지·3D 파일·압축 파일(ZIP, TAR)을 창에 놓으면 열립니다.", L"Drop a picture, a 3D file or an archive (ZIP, TAR) onto the window."}, nullptr},
             {"maximize", {L"이전 · 다음, 화면 맞춤", L"Browse and fit"}, {L"화살표로 넘기고, 휠로 확대합니다. 0은 전체 보기, 1은 실제 크기입니다.", L"Arrows to browse, wheel to zoom. 0 fits the window, 1 is actual size."}, L"← →"},

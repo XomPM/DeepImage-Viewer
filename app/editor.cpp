@@ -117,9 +117,11 @@ void App::setTool(Tool t) {
     requestPaint();
 }
 
+static constexpr int kTurn = 4; // the group without tools: rotate and flip
+
 const std::vector<Tool>& App::groupTools(int g) {
     static const std::vector<Tool> t[kGroups] = {
-        {Tool::SelRect, Tool::SelEllipse}, {Tool::Lasso, Tool::SelBrush}, {Tool::ObjectSel, Tool::QuickSel, Tool::Wand},
+        {Tool::SelRect, Tool::SelEllipse, Tool::Lasso}, {Tool::ObjectSel, Tool::QuickSel, Tool::Wand},
         {Tool::Line, Tool::Arrow, Tool::Rect, Tool::Ellipse}, {Tool::Mosaic, Tool::Mask}, {}};
     return t[g];
 }
@@ -208,8 +210,8 @@ void App::drawRail() {
     };
     const Cell sep{-2, nullptr, nullptr, nullptr, false};
     std::vector<Cell> cells = {
-        tool(Tool::Hand), group(0), group(1), group(2), {-1, "crop", "edit.crop", [this] { beginCrop(); }, panel == EditPanel::Crop}, sep,
-        tool(Tool::Pen), tool(Tool::Hl), group(3), group(4), tool(Tool::Note), tool(Tool::Eraser), sep,
+        tool(Tool::Hand), group(0), tool(Tool::SelBrush), group(1), {-1, "crop", "edit.crop", [this] { beginCrop(); }, panel == EditPanel::Crop}, sep,
+        tool(Tool::Pen), tool(Tool::Hl), group(2), group(3), tool(Tool::Note), tool(Tool::Eraser), sep,
         {-1, "sparkles", "ai.tip", [this] { openAi(); }, aiOpen},
         {-1, "wand-sparkles", "edit.bg", [this] { removeBackground(); }, bgBusy || panel == EditPanel::Bg},
         {-1, "bandage", "edit.heal", [this] { beginHeal(); }, panel == EditPanel::Heal},
@@ -218,7 +220,7 @@ void App::drawRail() {
              else beginAdjust();
          }, panel == EditPanel::Adjust},
         {-1, "scaling", "edit.resize", [this] { openResize(); }, false},
-        {5, "rotate-cw", "edit.turn", [this] { railMenu = railMenu == 5 ? -1 : 5; requestPaint(); }, railMenu == 5},
+        {kTurn, "rotate-cw", "edit.turn", [this] { railMenu = railMenu == kTurn ? -1 : kTurn; requestPaint(); }, railMenu == kTurn},
     };
     int n = 0, seps = 0;
     for (auto& c : cells) c.group == -2 ? ++seps : ++n;
@@ -256,7 +258,7 @@ void App::drawRail() {
             continue;
         }
         const D2D1_RECT_F b = RW(r.left + 5 + col * cw, y + 1, cw, ch - 2);
-        const bool turnOnly = c.group == 5 && panel != EditPanel::None;
+        const bool turnOnly = c.group == kTurn && panel != EditPanel::None;
         U.toolButton(hid("rail", i), b, c.icon, railMenu >= 0 && b.bottom > rcRailMenu.top && b.top < rcRailMenu.bottom ? nullptr : c.tip, c.act, c.on, enabled && !turnOnly, nullptr, ch < 34 ? 16.f : 18.f);
         if (c.group >= 0) {
             // corner mark: there is more behind this button
@@ -276,7 +278,7 @@ void App::drawRailMenu() {
     if (rw(cell) <= 0) return;
     struct Row { const char* icon; const char* key; Action act; bool on; };
     std::vector<Row> rows;
-    if (railMenu == 5) {
+    if (railMenu == kTurn) {
         rows = {{"rotate-ccw", "rotate.left", [this] { rotateEdit(-90); }, false}, {"rotate-cw", "rotate.right", [this] { rotateEdit(90); }, false},
                 {"flip-h", "flip.h", [this] { flipEdit(true); }, false}, {"flip-v", "flip.v", [this] { flipEdit(false); }, false}};
     } else for (Tool t : groupTools(railMenu)) rows.push_back({toolIcon(t), toolTip(t), [this, t] { setTool(t); }, markup.tool == t});

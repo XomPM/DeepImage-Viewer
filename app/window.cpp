@@ -920,8 +920,8 @@ bool App::onKey(UINT vk, bool down) {
         }
         if (tool) { setTool(t); return done(); }
         if (vk == 'S') { cycleGroup(0); return done(); }
-        if (vk == 'Q') { cycleGroup(1); return done(); }
-        if (vk == 'W') { cycleGroup(2); return done(); }
+        if (vk == 'Q') { setTool(Tool::SelBrush); return done(); }
+        if (vk == 'W') { cycleGroup(1); return done(); }
         if (vk == 'G') { openAi(); return done(); }
         if ((vk == VK_OEM_4 || vk == VK_OEM_6) && isSelTool(markup.tool)) {
             selBrush = vk == VK_OEM_4 ? std::max(4.f, std::round(selBrush / 1.2f)) : std::min(200.f, std::round(selBrush * 1.2f + 1));
