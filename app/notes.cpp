@@ -351,6 +351,53 @@ LRESULT App::noteEditMsg(HWND h, UINT m, WPARAM w, LPARAM l) {
     return CallWindowProcW(noteEditProc0, h, m, w, l);
 }
 
+// the point follows the pointer over the picture or the model's surface; the callout stays where it is
+void App::dragNotePoint(uint32_t id, const D2D1_RECT_F& pane, float x, float y, bool first) {
+    auto it = std::find_if(notes.begin(), notes.end(), [id](const Note3D& q) { return q.id == id; });
+    if (it == notes.end()) return;
+    const bool img = mode == Mode::Image;
+    auto where = [&](float& ax, float& ay) {
+        if (img) {
+            auto s = view.toScreen(it->model.x, it->model.y);
+            ax = s.x;
+            ay = s.y;
+            return true;
+        }
+        if (!mv.project(mv.toWorld(it->model), rw(pane), rh(pane), ax, ay)) return false;
+        ax += pane.left;
+        ay += pane.top;
+        return true;
+    };
+    float ax, ay;
+    if (!where(ax, ay)) return;
+    if (first) {
+        notePoint = id;
+        noteDragX = x;
+        noteDragY = y;
+        noteDragDX = ax - x; // where on the dot it was taken
+        noteDragDY = ay - y;
+        noteDragMoved = false;
+        return;
+    }
+    if (std::hypot(x - noteDragX, y - noteDragY) > 3) noteDragMoved = true;
+    if (!noteDragMoved) return;
+    const float px = x + noteDragDX, py = y + noteDragDY, bx = ax + it->dx, by = ay + it->dy;
+    if (img) {
+        auto p = view.toImage(px, py);
+        it->model = {std::clamp(p.x, 0.f, (float)view.imgW), std::clamp(p.y, 0.f, (float)view.imgH), 0};
+    } else {
+        if (!inside(pane, px, py)) return;
+        auto h = mv.pick(px - pane.left, py - pane.top, rw(pane), rh(pane));
+        if (!h.ok) return; // off the model: stays at the last spot on it
+        it->model = h.model;
+        it->snap = h.snap;
+        it->hidden = false;
+    }
+    if (where(ax, ay)) { it->dx = bx - ax; it->dy = by - ay; }
+    SetTimer(hwnd, 6, 300, nullptr); // saved even when the button is let go away from the dot
+    requestPaint();
+}
+
 // ------------------------------------------------------------------ visibility, drawing
 void App::updateNoteVisibility(bool force) {
     if (notes.empty()) return;
@@ -361,7 +408,7 @@ void App::updateNoteVisibility(bool force) {
         return;
     }
     noteVisTick = now;
-    for (auto& n : notes) n.hidden = !mv.visible(n.model);
+    for (auto& n : notes) n.hidden = !mv.visible(n.model) && !(notePoint == n.id && U.isActive(hid("note.point", (int)n.id)));
 }
 
 void App::drawNotes(bool capture, D2D1_RECT_F pane) {
@@ -459,6 +506,24 @@ void App::drawNotes(bool capture, D2D1_RECT_F pane) {
         if (n.snap == 1) { G.fill(RW(ax - 5, ay - 5, 10, 10), dark, 2); G.fill(RW(ax - 3.5f, ay - 3.5f, 7, 7), c, 1.5f); }
         else if (n.snap == 2) { G.circle(ax, ay, 5.5f, dark); G.circle(ax, ay, 4, c); G.circle(ax, ay, 1.6f, rgba(0xFFFFFF)); }
         else { G.circle(ax, ay, 5, dark); G.circle(ax, ay, 3.5f, c); }
+        // take the point to move it; while a tool works on the picture, the picture under the dot stays free
+        if (!capture && !hidden && (!img || !editMode || markup.tool == Tool::Hand || markup.tool == Tool::Note)) {
+            const uint32_t id = n.id;
+            const uint64_t pid = hid("note.point", (int)id);
+            if (U.isHot(pid) || U.isActive(pid)) {
+                G.circle(ax, ay, 10, withA(c, .25f));
+                G.circle(ax, ay, 10, c, false, 1.5f);
+            }
+            auto& g = U.add(pid, RW(ax - 11, ay - 11, 22, 22));
+            g.cursor = LoadCursorW(nullptr, IDC_SIZEALL);
+            g.tip = "note.point";
+            g.drag = [this, id, pane](float x, float y, bool first) { dragNotePoint(id, pane, x, y, first); };
+            g.click = [this, id] {
+                if (noteDragMoved) { noteDragMoved = false; saveNotes(); return; }
+                auto it = std::find_if(notes.begin(), notes.end(), [id](const Note3D& q) { return q.id == id; });
+                if (it != notes.end()) openNoteEditor((int)(it - notes.begin()));
+            };
+        }
         // callout
         if (!hidden) G.shadow(box, 10, .9f);
         G.fill(box, withA(P.dark ? rgba(0x1C1C1F, .96f) : rgba(0xFFFFFF, .97f), hidden ? .7f : 1.f), 10);
@@ -484,7 +549,7 @@ void App::drawNotes(bool capture, D2D1_RECT_F pane) {
                 if (it == notes.end()) return;
                 if (first) { noteDragX = x; noteDragY = y; noteDragDX = it->dx; noteDragDY = it->dy; noteDragMoved = false; return; }
                 if (std::hypot(x - noteDragX, y - noteDragY) > 3) noteDragMoved = true;
-                if (noteDragMoved) { it->dx = noteDragDX + x - noteDragX; it->dy = noteDragDY + y - noteDragY; requestPaint(); }
+                if (noteDragMoved) { it->dx = noteDragDX + x - noteDragX; it->dy = noteDragDY + y - noteDragY; SetTimer(hwnd, 6, 300, nullptr); requestPaint(); }
             };
             g.click = [this, id] {
                 auto it = std::find_if(notes.begin(), notes.end(), [id](const Note3D& q) { return q.id == id; });
@@ -529,7 +594,7 @@ void App::drawNotes(bool capture, D2D1_RECT_F pane) {
             G.text(t, cr, 11, rgba(0xFFFFFF), 600, AC);
         }
     }
-    if (!capture && noting && !img && hover3d.ok && !U.overWidget(lastX, lastY)) {
+    if (!capture && noting && !img && hover3d.ok && !hoverRight && !U.overWidget(lastX, lastY)) {
         float hx, hy;
         if (mv.project(hover3d.world, rw(pane), rh(pane), hx, hy)) {
             hx += pane.left;
